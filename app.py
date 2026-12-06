@@ -5,7 +5,6 @@ import joblib
 import requests
 import random
 from io import BytesIO
-from datetime import datetime, timedelta
 
 # ---------------------------------------------------------
 # 1. PAGE CONFIGURATION & BRANDING (VayuPragya AI)
@@ -82,12 +81,27 @@ st.markdown("""
         font-style: italic;
         color: #a7f3d0;
     }
-    .aqi-badge {
-        padding: 0.45rem 1rem;
-        border-radius: 10px;
+    .legend-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.6rem;
+        margin-top: 0.8rem;
+        margin-bottom: 1.2rem;
+    }
+    .legend-pill {
+        padding: 0.4rem 0.85rem;
+        border-radius: 999px;
+        font-size: 0.82rem;
         font-weight: 700;
+        color: #ffffff;
         display: inline-block;
-        font-size: 0.95rem;
+    }
+    .day-card {
+        border-radius: 12px;
+        padding: 0.9rem 1rem;
+        color: #ffffff;
+        margin-bottom: 0.6rem;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
     }
 </style>
 """, unsafe_allow_html=True)
@@ -110,17 +124,49 @@ model = load_rf_model()
 # ---------------------------------------------------------
 def get_aqi_category(aqi):
     if aqi <= 50:
-        return "Good", "#10b981", "#ecfdf5", "Air quality is satisfactory and poses little or no health risk. Great time for outdoor activities and plantation drives!"
+        return "Good", "🟢 Good", "#059669", "#ecfdf5", "Air quality is satisfactory and poses little or no health risk. Great time for outdoor activities and plantation drives!"
     elif aqi <= 100:
-        return "Satisfactory", "#84cc16", "#f7fee7", "Air quality is acceptable. Unusually sensitive individuals should consider limiting prolonged outdoor exertion."
+        return "Satisfactory", "🟡 Satisfactory", "#65a30d", "#f7fee7", "Air quality is acceptable. Unusually sensitive individuals should consider limiting prolonged outdoor exertion."
     elif aqi <= 200:
-        return "Moderate", "#f59e0b", "#fffbeb", "Breathing discomfort possible for people with asthma, lung, or heart conditions. Prefer public transit or carpooling."
+        return "Moderate", "🟠 Moderate", "#d97706", "#fffbeb", "Breathing discomfort possible for people with asthma, lung, or heart conditions. Prefer public transit or carpooling."
     elif aqi <= 300:
-        return "Poor", "#f97316", "#fff7ed", "Breathing discomfort on prolonged exposure. Wear an N95 mask outdoors and avoid heavy morning/evening traffic corridors."
+        return "Poor", "🔴 Poor", "#ea580c", "#fff7ed", "Breathing discomfort on prolonged exposure. Wear an N95 mask outdoors and avoid heavy morning/evening traffic corridors."
     elif aqi <= 400:
-        return "Very Poor", "#ef4444", "#fef2f2", "Respiratory illness risk on prolonged exposure. Keep windows closed, use indoor air purifiers, and wear N95 masks."
+        return "Very Poor", "🟣 Very Poor", "#dc2626", "#fef2f2", "Respiratory illness risk on prolonged exposure. Keep windows closed, use indoor air purifiers, and wear N95 masks."
     else:
-        return "Severe", "#991b1b", "#fef2f2", "Health emergency warning: affects healthy people and seriously impacts those with respiratory/cardiac diseases. Stay indoors."
+        return "Severe", "⚫ Severe (Dangerous)", "#7f1d1d", "#fef2f2", "Health emergency warning: affects healthy people and seriously impacts those with respiratory/cardiac diseases. Stay indoors."
+
+def style_category_cell(val):
+    if "Good" in str(val):
+        return "background-color: #059669; color: white; font-weight: bold;"
+    elif "Satisfactory" in str(val):
+        return "background-color: #65a30d; color: white; font-weight: bold;"
+    elif "Moderate" in str(val):
+        return "background-color: #d97706; color: white; font-weight: bold;"
+    elif "Poor" in str(val) and "Very" not in str(val):
+        return "background-color: #ea580c; color: white; font-weight: bold;"
+    elif "Very Poor" in str(val):
+        return "background-color: #dc2626; color: white; font-weight: bold;"
+    elif "Severe" in str(val):
+        return "background-color: #7f1d1d; color: white; font-weight: bold;"
+    return ""
+
+def render_aqi_legend_banner():
+    st.markdown("""
+    <div style="background: rgba(15, 23, 42, 0.75); border: 1px solid #334155; border-radius: 14px; padding: 1rem 1.2rem; margin: 1.2rem 0;">
+        <div style="font-weight: 700; font-size: 0.95rem; color: #f8fafc; margin-bottom: 0.55rem;">
+            🚦 CPCB Standard AQI Health & Severity Indicator Scale
+        </div>
+        <div class="legend-bar">
+            <span class="legend-pill" style="background:#059669;">🟢 0–50: Good (Safe)</span>
+            <span class="legend-pill" style="background:#65a30d;">🟡 51–100: Satisfactory</span>
+            <span class="legend-pill" style="background:#d97706;">🟠 101–200: Moderate</span>
+            <span class="legend-pill" style="background:#ea580c;">🔴 201–300: Poor</span>
+            <span class="legend-pill" style="background:#dc2626;">🟣 301–400: Very Poor</span>
+            <span class="legend-pill" style="background:#7f1d1d;">⚫ 401+: Severe (Dangerous)</span>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
 
 @st.cache_data(ttl=1800)
 def fetch_city_coordinates(city_name):
@@ -172,7 +218,6 @@ def fetch_global_forecast(lat, lon, forecast_days=5):
     df = pd.merge(df_aq, df_wx, on="time", how="inner")
     df["Date"] = pd.to_datetime(df["time"]).dt.date
 
-    # Convert CO from ug/m3 to mg/m3 (standard CPCB unit) and Pressure from hPa to mmHg
     df["CO_mg"] = df["carbon_monoxide"] / 1000.0
     df["Pressure_mmHg"] = df["surface_pressure"] * 0.750062
 
@@ -207,7 +252,6 @@ def fetch_global_forecast(lat, lon, forecast_days=5):
     return daily
 
 def build_feature_matrix(df_input, trained_model):
-    # Align columns gracefully with whatever exact feature names the trained model expects
     default_features = [
         "PM2.5", "PM10", "SO2", "CO", "O3", "NO2",
         "Precipitation", "Temperature", "Humidity", "Pressure",
@@ -275,7 +319,7 @@ with st.sidebar:
     - **101 – 200:** 🟠 Moderate
     - **201 – 300:** 🔴 Poor
     - **301 – 400:** 🟣 Very Poor
-    - **401+:** ⚫ Severe
+    - **401+:** ⚫ Severe (Dangerous)
     """)
     st.divider()
 
@@ -374,45 +418,77 @@ with tab_global:
                         X_features = build_feature_matrix(df_forecast, model)
                         preds = model.predict(X_features)
                         df_forecast["Predicted_AQI"] = np.round(preds, 1)
-                        df_forecast["Category"] = df_forecast["Predicted_AQI"].apply(lambda v: get_aqi_category(v)[0])
+                        df_forecast["Category"] = df_forecast["Predicted_AQI"].apply(lambda v: get_aqi_category(v)[1])
 
                         location_label = ", ".join([p for p in [geo["name"], geo["admin1"], geo["country"]] if p])
                         st.success(f"📍 **Target Location:** {location_label} (Lat: `{geo['lat']:.4f}`, Lon: `{geo['lon']:.4f}`)")
 
                         today_row = df_forecast.iloc[0]
                         today_aqi = today_row["Predicted_AQI"]
-                        cat_name, cat_color, cat_bg, health_msg = get_aqi_category(today_aqi)
+                        cat_name, cat_badge, cat_color, cat_bg, health_msg = get_aqi_category(today_aqi)
 
                         m1, m2, m3, m4 = st.columns(4)
-                        m1.metric("Today's Predicted AQI", f"{today_aqi:.1f}", cat_name)
+                        m1.metric("Today's Predicted AQI", f"{today_aqi:.1f}", cat_badge)
                         m2.metric("PM2.5 (µg/m³)", f"{today_row['PM2.5']:.1f}")
                         m3.metric("PM10 (µg/m³)", f"{today_row['PM10']:.1f}")
                         m4.metric("Temp / Humidity", f"{today_row['Temperature']:.1f}°C / {today_row['Humidity']:.0f}%")
 
                         st.markdown(f"""
-                        <div style="background:{cat_bg}; border-left:5px solid {cat_color}; padding:1rem 1.2rem; border-radius:10px; margin:1rem 0; color:#1e293b;">
-                            <strong style="color:{cat_color}; font-size:1.05rem;">🛡️ VayuPragya Health Shield ({cat_name} — AQI {today_aqi:.1f}):</strong><br/>
+                        <div style="background:{cat_bg}; border-left:6px solid {cat_color}; padding:1rem 1.2rem; border-radius:10px; margin:1rem 0; color:#1e293b;">
+                            <strong style="color:{cat_color}; font-size:1.08rem;">🛡️ VayuPragya Health Shield ({cat_badge} — AQI {today_aqi:.1f}):</strong><br/>
                             <span>{health_msg}</span>
                         </div>
                         """, unsafe_allow_html=True)
 
-                        c_chart, c_map = st.columns([2, 1])
-                        with c_chart:
-                            st.markdown("#### 📈 Multi-Day Future AQI Trajectory")
-                            chart_df = df_forecast[["Date", "Predicted_AQI"]].set_index("Date")
-                            st.line_chart(chart_df)
-                        with c_map:
-                            st.markdown("#### 🗺️ Monitoring Coordinates")
-                            st.map(pd.DataFrame({"lat": [geo["lat"]], "lon": [geo["lon"]]}), zoom=9)
+                        # Day-by-Day Color-Coded Status Cards
+                        st.markdown("#### 📅 Day-by-Day Air Quality Status Cards")
+                        day_cols = st.columns(len(df_forecast))
+                        for idx, row in df_forecast.iterrows():
+                            _, d_badge, d_color, _, _ = get_aqi_category(row["Predicted_AQI"])
+                            with day_cols[idx]:
+                                st.markdown(f"""
+                                <div class="day-card" style="background:{d_color};">
+                                    <div style="font-size:0.8rem; opacity:0.9;">{row['Date']}</div>
+                                    <div style="font-size:1.45rem; font-weight:800; margin:0.15rem 0;">{row['Predicted_AQI']:.1f}</div>
+                                    <div style="font-size:0.85rem; font-weight:700;">{d_badge}</div>
+                                </div>
+                                """, unsafe_allow_html=True)
 
+                        # Full-Width Chart Section
+                        st.markdown("#### 📈 Multi-Day Future AQI Trajectory")
+                        chart_df = df_forecast[["Date", "Predicted_AQI"]].set_index("Date")
+                        st.line_chart(chart_df, height=320)
+
+                        # Full-Width Large Monitoring Map
+                        st.markdown(f"#### 🗺️ Monitoring Station Map — {location_label}")
+                        st.map(pd.DataFrame({"lat": [geo["lat"]], "lon": [geo["lon"]]}), zoom=10, height=420)
+
+                        # Detailed Color-Coded Breakdown Table
                         st.markdown("#### 📋 Detailed Atmospheric & Predicted AQI Breakdown")
                         display_cols = [
                             "Date", "Predicted_AQI", "Category", "PM2.5", "PM10",
                             "NO2", "SO2", "CO", "O3", "Temperature", "Humidity", "Precipitation", "Pressure"
                         ]
-                        st.dataframe(df_forecast[display_cols].round(2), use_container_width=True)
+                        df_display = df_forecast[display_cols].round(2)
+                        styled_df = df_display.style.map(style_category_cell, subset=["Category"]).format({
+                            "Predicted_AQI": "{:.1f}",
+                            "PM2.5": "{:.2f}",
+                            "PM10": "{:.2f}",
+                            "NO2": "{:.2f}",
+                            "SO2": "{:.2f}",
+                            "CO": "{:.2f}",
+                            "O3": "{:.2f}",
+                            "Temperature": "{:.1f}",
+                            "Humidity": "{:.0f}",
+                            "Precipitation": "{:.1f}",
+                            "Pressure": "{:.2f}"
+                        })
+                        st.dataframe(styled_df, use_container_width=True)
 
-                        excel_bytes = to_excel_bytes(df_forecast[display_cols].round(2))
+                        # Bottom AQI Severity Legend Banner
+                        render_aqi_legend_banner()
+
+                        excel_bytes = to_excel_bytes(df_display)
                         st.download_button(
                             label="📥 Download VayuPragya AI Forecast Report (.xlsx)",
                             data=excel_bytes,
@@ -447,25 +523,28 @@ with tab_excel:
 
             X_up = build_feature_matrix(df_up, model)
             df_up["Predicted_AQI"] = np.round(model.predict(X_up), 1)
-            df_up["AQI_Category"] = df_up["Predicted_AQI"].apply(lambda v: get_aqi_category(v)[0])
+            df_up["AQI_Category"] = df_up["Predicted_AQI"].apply(lambda v: get_aqi_category(v)[1])
 
             avg_aqi = df_up["Predicted_AQI"].mean()
             max_aqi = df_up["Predicted_AQI"].max()
-            cat_name, cat_color, cat_bg, health_msg = get_aqi_category(avg_aqi)
+            cat_name, cat_badge, cat_color, cat_bg, health_msg = get_aqi_category(avg_aqi)
 
             s1, s2, s3 = st.columns(3)
             s1.metric("Records Processed", len(df_up))
-            s2.metric("Mean Predicted AQI", f"{avg_aqi:.1f}", cat_name)
+            s2.metric("Mean Predicted AQI", f"{avg_aqi:.1f}", cat_badge)
             s3.metric("Peak Predicted AQI", f"{max_aqi:.1f}")
 
             st.markdown(f"""
-            <div style="background:{cat_bg}; border-left:5px solid {cat_color}; padding:1rem 1.2rem; border-radius:10px; margin:1rem 0; color:#1e293b;">
-                <strong style="color:{cat_color};">🛡️ Station Health Advisory ({station_name} — {cat_name}):</strong><br/>
+            <div style="background:{cat_bg}; border-left:6px solid {cat_color}; padding:1rem 1.2rem; border-radius:10px; margin:1rem 0; color:#1e293b;">
+                <strong style="color:{cat_color};">🛡️ Station Health Advisory ({station_name} — {cat_badge}):</strong><br/>
                 <span>{health_msg}</span>
             </div>
             """, unsafe_allow_html=True)
 
-            st.dataframe(df_up, use_container_width=True)
+            styled_up = df_up.style.map(style_category_cell, subset=["AQI_Category"])
+            st.dataframe(styled_up, use_container_width=True)
+
+            render_aqi_legend_banner()
 
             out_bytes = to_excel_bytes(df_up)
             st.download_button(
