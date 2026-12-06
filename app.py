@@ -1,581 +1,481 @@
-import io
-import random
-import joblib
-import pandas as pd
-import requests
 import streamlit as st
+import pandas as pd
+import numpy as np
+import joblib
+import requests
+import random
+from io import BytesIO
+from datetime import datetime, timedelta
 
+# ---------------------------------------------------------
+# 1. PAGE CONFIGURATION & BRANDING (VayuPragya AI)
+# ---------------------------------------------------------
 st.set_page_config(
-    page_title="VayuDrishti AI | Future AQI Intelligence",
-    page_icon="🍃",
+    page_title="VayuPragya AI | Global Atmospheric Foresight & AQI Engine",
+    page_icon="🌿",
     layout="wide",
+    initial_sidebar_state="expanded"
 )
 
-TEAM_MEMBERS = [
-    "Priyanshu Sanjay Borde (Lead Developer & ML/DL Architect)",
-    "Tanvi S Wadhekar (Data Engineering & Validation)",
-    "Vaishnavi N Bhagat (Environmental Analytics & Testing)",
-    "Tanmay R Ravate (Documentation & Field Coordination)",
-]
-PROJECT_GUIDE = "Dr. Sushant Waghmare, Department of Civil Engineering"
-INSTITUTION_NAME = "D.Y. Patil College Of Engineering, Akurdi, Pune"
-
-st.markdown(
-    """
-    <style>
-    @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap');
-
-    .hero-banner {
-        background: radial-gradient(circle at top right, #1f6f5b 0%, #0d3b33 45%, #071e22 100%);
-        border: 1px solid rgba(72, 207, 173, 0.35);
-        padding: 2.2rem 2.4rem;
-        border-radius: 18px;
-        color: white;
-        margin-bottom: 1.5rem;
-        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
-    }
-    .brand-badge {
-        display: inline-block;
-        background: rgba(56, 239, 125, 0.14);
-        border: 1px solid rgba(56, 239, 125, 0.45);
-        color: #6ee7b7;
+# ---------------------------------------------------------
+# 2. CUSTOM CSS STYLING (Eco-Glassmorphism & Mobile Friendly)
+# ---------------------------------------------------------
+st.markdown("""
+<style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap');
+    html, body, [class*="css"] {
         font-family: 'Plus Jakarta Sans', sans-serif;
-        font-size: 0.78rem;
-        font-weight: 600;
-        letter-spacing: 1.8px;
-        text-transform: uppercase;
-        padding: 0.32rem 0.85rem;
-        border-radius: 999px;
-        margin-bottom: 0.75rem;
     }
-    .brand-title {
-        font-family: 'Space Grotesk', sans-serif;
-        font-size: 2.85rem;
+    .hero-banner {
+        background: linear-gradient(135deg, #064e3b 0%, #047857 50%, #0f766e 100%);
+        padding: 2rem 2.2rem;
+        border-radius: 18px;
+        color: #ffffff;
+        margin-bottom: 1.5rem;
+        box-shadow: 0 10px 25px rgba(6, 78, 59, 0.25);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .hero-badge {
+        display: inline-block;
+        background: rgba(255, 255, 255, 0.16);
+        padding: 0.3rem 0.85rem;
+        border-radius: 999px;
+        font-size: 0.78rem;
         font-weight: 700;
-        letter-spacing: -0.5px;
-        margin: 0 0 0.35rem 0;
-        background: linear-gradient(90deg, #ffffff 0%, #a7f3d0 55%, #34d399 100%);
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
+        letter-spacing: 0.06em;
+        margin-bottom: 0.75rem;
+        color: #a7f3d0;
+    }
+    .hero-title {
+        font-size: 2.35rem;
+        font-weight: 800;
+        margin: 0 0 0.4rem 0;
         line-height: 1.15;
     }
-    .brand-subtitle {
-        font-family: 'Plus Jakarta Sans', sans-serif;
+    .hero-sub {
+        font-size: 1.02rem;
         color: #d1fae5;
-        font-size: 1.08rem;
-        font-weight: 400;
         margin: 0;
-        opacity: 0.92;
     }
     .eco-card {
+        background: linear-gradient(145deg, #1e293b, #0f172a);
+        border: 1px solid #334155;
         border-radius: 14px;
-        padding: 1.25rem;
-        color: white;
-        min-height: 165px;
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-        box-shadow: 0 4px 14px rgba(0,0,0,0.22);
-        border: 1px solid rgba(255,255,255,0.12);
-    }
-    .quote-box {
-        background-color: #0d2622;
-        border-left: 5px solid #34d399;
-        padding: 0.95rem 1.25rem;
-        border-radius: 10px;
-        color: #d1fae5;
-        font-style: italic;
-        margin: 1.2rem 0 1.5rem 0;
-    }
-    .stat-card {
-        background-color: #161b22;
-        border: 1px solid #30363d;
-        border-radius: 12px;
-        padding: 1rem 1.2rem;
+        padding: 1.2rem;
+        color: #f8fafc;
         height: 100%;
     }
-    .stat-label {
-        color: #8b949e;
-        font-size: 0.88rem;
-        margin-bottom: 0.3rem;
-    }
-    .stat-value {
-        color: #ffffff;
-        font-size: 1.55rem;
-        font-weight: 700;
-        line-height: 1.25;
-        word-wrap: break-word;
-    }
-    .credits-card {
-        background: linear-gradient(145deg, #121820 0%, #162220 100%);
-        border: 1px solid #2ea043;
-        padding: 1.6rem;
+    .eco-card-green {
+        background: linear-gradient(145deg, #065f46, #047857);
+        border: 1px solid #10b981;
         border-radius: 14px;
-        margin-top: 2.2rem;
-        color: #e6edf3;
+        padding: 1.2rem;
+        color: #ffffff;
+        height: 100%;
     }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+    .quote-box {
+        background: rgba(16, 185, 129, 0.12);
+        border-left: 4px solid #10b981;
+        padding: 0.95rem 1.2rem;
+        border-radius: 10px;
+        margin: 1rem 0 1.4rem 0;
+        font-style: italic;
+        color: #a7f3d0;
+    }
+    .aqi-badge {
+        padding: 0.45rem 1rem;
+        border-radius: 10px;
+        font-weight: 700;
+        display: inline-block;
+        font-size: 0.95rem;
+    }
+</style>
+""", unsafe_allow_html=True)
 
-st.markdown(
-    """
-    <div class="hero-banner">
-        <div class="brand-badge">🍃 Global Atmospheric Foresight &amp; Eco-Intelligence</div>
-        <div class="brand-title">VayuDrishti AI</div>
-        <p class="brand-subtitle">Next-Generation Global City Future AQI Forecasting, Health Shield &amp; Urban Green Action Engine</p>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
-
-ECO_VISUAL_POOL = [
-    (
-        "linear-gradient(135deg, #134e5e 0%, #71b280 100%)",
-        "🌳",
-        "Urban Forest Canopy",
-        "Native trees like Banyan, Peepal & Neem act as natural bio-filters trapping PM2.5 and PM10.",
-    ),
-    (
-        "linear-gradient(135deg, #1d4350 0%, #a43931 100%)",
-        "🏭",
-        "Emission Surveillance",
-        "Real-time tracking of NO2, SO2, and CO prevents industrial and vehicular pollution spikes.",
-    ),
-    (
-        "linear-gradient(135deg, #0f2027 0%, #2c5364 100%)",
-        "🌬️",
-        "Clean Air Foresight",
-        "Early AI forecasting empowers communities and planners to deploy green measures proactively.",
-    ),
-    (
-        "linear-gradient(135deg, #11998e 0%, #38ef7d 100%)",
-        "🌱",
-        "One Citizen, One Tree",
-        "A single mature tree absorbs ~22 kg of CO2 annually and cools urban heat islands.",
-    ),
-    (
-        "linear-gradient(135deg, #2b5876 0%, #4e4376 100%)",
-        "🩺",
-        "Public Health Shield",
-        "Timely AQI alerts protect children, senior citizens, and respiratory patients from smog exposure.",
-    ),
-    (
-        "linear-gradient(135deg, #1e3c72 0%, #2a5298 100%)",
-        "🌍",
-        "Sustainable Future",
-        "Data-driven environmental intelligence for cleaner neighborhoods, green corridors, and zero waste burning.",
-    ),
-]
-
-selected_cards = random.sample(ECO_VISUAL_POOL, 3)
-vis_cols = st.columns(3)
-for col, (bg_grad, icon, card_title, card_desc) in zip(vis_cols, selected_cards):
-    with col:
-        st.markdown(
-            f"""
-            <div class="eco-card" style="background: {bg_grad};">
-                <div style="font-size: 2.2rem;">{icon}</div>
-                <div>
-                    <h4 style="margin: 0.3rem 0; color: white;">{card_title}</h4>
-                    <p style="margin: 0; font-size: 0.9rem; color: #f0f8ff;">{card_desc}</p>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-quotes = [
-    "What we are doing to the forests of the world is but a mirror reflection of what we are doing to ourselves. — Mahatma Gandhi",
-    "A single mature tree can absorb up to 22 kg of carbon dioxide per year and trap harmful particulate matter. Save Trees, Breathe Clean.",
-    "Clean air is not a privilege—it is a fundamental right. Every tree planted today is a breath of life for tomorrow.",
-    "He who plants a tree plants a hope. Together for a greener, cleaner tomorrow.",
-]
-st.markdown(
-    f'<div class="quote-box">🌍 <b>Green Thought of the Moment:</b> "{random.choice(quotes)}"</div>',
-    unsafe_allow_html=True,
-)
-
-MODEL_FILE = "CPCB_Pune_RF_AQI_Model.pkl"
-
-
+# ---------------------------------------------------------
+# 3. LOAD TRAINED RANDOM FOREST MODEL
+# ---------------------------------------------------------
 @st.cache_resource
-def load_model():
-    return joblib.load(MODEL_FILE)
+def load_rf_model():
+    try:
+        return joblib.load("CPCB_Pune_RF_AQI_Model.pkl")
+    except Exception as e:
+        st.error(f"Error loading model file 'CPCB_Pune_RF_AQI_Model.pkl': {e}")
+        return None
 
+model = load_rf_model()
 
-try:
-    model = load_model()
-except Exception:
-    st.error(f"Could not load '{MODEL_FILE}'. Make sure it is in the same folder as app.py.")
-    st.stop()
-
-
-def classify_aqi(aqi):
+# ---------------------------------------------------------
+# 4. HELPER FUNCTIONS: AQI CATEGORIES, HEALTH SHIELD & APIS
+# ---------------------------------------------------------
+def get_aqi_category(aqi):
     if aqi <= 50:
-        return "Good (0–50)"
+        return "Good", "#10b981", "#ecfdf5", "Air quality is satisfactory and poses little or no health risk. Great time for outdoor activities and plantation drives!"
     elif aqi <= 100:
-        return "Satisfactory (51–100)"
+        return "Satisfactory", "#84cc16", "#f7fee7", "Air quality is acceptable. Unusually sensitive individuals should consider limiting prolonged outdoor exertion."
     elif aqi <= 200:
-        return "Moderate (101–200)"
+        return "Moderate", "#f59e0b", "#fffbeb", "Breathing discomfort possible for people with asthma, lung, or heart conditions. Prefer public transit or carpooling."
     elif aqi <= 300:
-        return "Poor (201–300)"
+        return "Poor", "#f97316", "#fff7ed", "Breathing discomfort on prolonged exposure. Wear an N95 mask outdoors and avoid heavy morning/evening traffic corridors."
     elif aqi <= 400:
-        return "Very Poor (301–400)"
+        return "Very Poor", "#ef4444", "#fef2f2", "Respiratory illness risk on prolonged exposure. Keep windows closed, use indoor air purifiers, and wear N95 masks."
     else:
-        return "Severe (401+)"
+        return "Severe", "#991b1b", "#fef2f2", "Health emergency warning: affects healthy people and seriously impacts those with respiratory/cardiac diseases. Stay indoors."
 
+@st.cache_data(ttl=1800)
+def fetch_city_coordinates(city_name):
+    url = "https://geocoding-api.open-meteo.com/v1/search"
+    params = {"name": city_name, "count": 1, "language": "en", "format": "json"}
+    resp = requests.get(url, params=params, timeout=15)
+    resp.raise_for_status()
+    data = resp.json()
+    if not data.get("results"):
+        return None
+    top = data["results"][0]
+    return {
+        "name": top.get("name", city_name),
+        "admin1": top.get("admin1", ""),
+        "country": top.get("country", ""),
+        "lat": top["latitude"],
+        "lon": top["longitude"]
+    }
 
-def get_health_and_eco_advisory(avg_aqi):
-    if avg_aqi <= 50:
-        return (
-            "success",
-            "🟢 GOOD AIR QUALITY — Minimal Health Impact",
-            "• Ideal conditions for outdoor exercise, walking, and cycling.\n"
-            "• **Eco Action:** Continue planting native species (Neem, Banyan, Peepal) to maintain green canopies.",
-        )
-    elif avg_aqi <= 100:
-        return (
-            "info",
-            "🟡 SATISFACTORY AIR QUALITY — Minor Discomfort to Sensitive People",
-            "• Unusually sensitive individuals (asthma/allergies) should limit prolonged heavy exertion.\n"
-            "• **Eco Action:** Prefer public transport/EVs and water roadside saplings to trap settling dust.",
-        )
-    elif avg_aqi <= 200:
-        return (
-            "warning",
-            "🟠 MODERATE AIR QUALITY — Breathing Discomfort on Prolonged Exposure",
-            "• People with lung/heart disease, children, and older adults should reduce prolonged outdoor exertion.\n"
-            "• **Green Action:** Suppress road dust with water misting, avoid open waste burning, and expand urban green belts.",
-        )
-    elif avg_aqi <= 300:
-        return (
-            "warning",
-            "🔴 POOR AIR QUALITY — Health Alert for All Residents",
-            "• Wear an **N95 mask** outdoors; avoid morning/evening jogging near heavy traffic corridors.\n"
-            "• **Mitigation Action:** Enforce construction dust barriers, regulate diesel emissions, and deploy water mist cannons.",
-        )
-    else:
-        return (
-            "error",
-            "🚨 VERY POOR / SEVERE AIR QUALITY — Emergency Health Warning",
-            "• Stay indoors with windows closed; use HEPA air purifiers; strictly wear N95 masks if stepping out.\n"
-            "• **Emergency Action:** Halt non-essential construction, restrict heavy commercial vehicles, and issue public health alerts.",
-        )
-
-
-def fetch_global_city_forecast(city_query, forecast_days=5):
-    geo_url = "https://geocoding-api.open-meteo.com/v1/search"
-    geo_resp = requests.get(
-        geo_url,
-        params={"name": city_query, "count": 1, "language": "en", "format": "json"},
-        timeout=12,
-    ).json()
-
-    if not geo_resp.get("results"):
-        return None, None
-
-    loc = geo_resp["results"][0]
-    lat = loc["latitude"]
-    lon = loc["longitude"]
-    full_name = f"{loc.get('name', city_query)}, {loc.get('admin1', '')} ({loc.get('country', '')})".replace(",  (", " (")
-
+@st.cache_data(ttl=1800)
+def fetch_global_forecast(lat, lon, forecast_days=5):
     aq_url = "https://air-quality-api.open-meteo.com/v1/air-quality"
-    aq_resp = requests.get(
-        aq_url,
-        params={
-            "latitude": lat,
-            "longitude": lon,
-            "hourly": "pm2_5,pm10,sulphur_dioxide,carbon_monoxide,ozone,nitrogen_dioxide",
-            "forecast_days": forecast_days,
-            "timezone": "auto",
-        },
-        timeout=12,
-    ).json()
-
+    aq_params = {
+        "latitude": lat,
+        "longitude": lon,
+        "hourly": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone",
+        "forecast_days": forecast_days,
+        "timezone": "auto"
+    }
     wx_url = "https://api.open-meteo.com/v1/forecast"
-    wx_resp = requests.get(
-        wx_url,
-        params={
-            "latitude": lat,
-            "longitude": lon,
-            "hourly": "precipitation,temperature_2m,relative_humidity_2m,surface_pressure",
-            "forecast_days": forecast_days,
-            "timezone": "auto",
-        },
-        timeout=12,
-    ).json()
+    wx_params = {
+        "latitude": lat,
+        "longitude": lon,
+        "hourly": "temperature_2m,relative_humidity_2m,precipitation,surface_pressure",
+        "forecast_days": forecast_days,
+        "timezone": "auto"
+    }
 
-    aq_hourly = pd.DataFrame(aq_resp["hourly"])
-    wx_hourly = pd.DataFrame(wx_resp["hourly"])
-    merged = pd.merge(aq_hourly, wx_hourly, on="time", how="inner")
-    merged["Date"] = pd.to_datetime(merged["time"]).dt.date
+    aq_resp = requests.get(aq_url, params=aq_params, timeout=15)
+    aq_resp.raise_for_status()
+    aq_hourly = aq_resp.json()["hourly"]
 
-    # Aggregate hourly satellite/station data into daily averages matching our ML training schema
-    # Note: Training dataset uses Kelvin for Temperature (~294K) and Pascals for Pressure (~93500 Pa)
-    daily = (
-        merged.groupby("Date", as_index=False)
-        .agg(
-            {
-                "pm2_5": "mean",
-                "pm10": "mean",
-                "sulphur_dioxide": "mean",
-                "carbon_monoxide": "mean",
-                "ozone": "mean",
-                "nitrogen_dioxide": "mean",
-                "precipitation": "sum",
-                "temperature_2m": "mean",
-                "relative_humidity_2m": "mean",
-                "surface_pressure": "mean",
-            }
-        )
-        .rename(
-            columns={
-                "pm2_5": "PM2.5",
-                "pm10": "PM10",
-                "sulphur_dioxide": "SO2",
-                "carbon_monoxide": "CO",
-                "ozone": "O3",
-                "nitrogen_dioxide": "NO2",
-                "precipitation": "Precipitation",
-                "temperature_2m": "Temperature",
-                "relative_humidity_2m": "Humidity",
-                "surface_pressure": "Pressure",
-            }
-        )
-    )
+    wx_resp = requests.get(wx_url, params=wx_params, timeout=15)
+    wx_resp.raise_for_status()
+    wx_hourly = wx_resp.json()["hourly"]
 
-    daily["Temperature"] = (daily["Temperature"] + 273.15).round(2)
-    daily["Pressure"] = (daily["Pressure"] * 100.0).round(2)
+    df_aq = pd.DataFrame(aq_hourly)
+    df_wx = pd.DataFrame(wx_hourly)
+    df = pd.merge(df_aq, df_wx, on="time", how="inner")
+    df["Date"] = pd.to_datetime(df["time"]).dt.date
+
+    # Convert CO from ug/m3 to mg/m3 (standard CPCB unit) and Pressure from hPa to mmHg
+    df["CO_mg"] = df["carbon_monoxide"] / 1000.0
+    df["Pressure_mmHg"] = df["surface_pressure"] * 0.750062
+
+    daily = df.groupby("Date", as_index=False).agg({
+        "pm2_5": "mean",
+        "pm10": "mean",
+        "sulphur_dioxide": "mean",
+        "CO_mg": "mean",
+        "ozone": "mean",
+        "nitrogen_dioxide": "mean",
+        "precipitation": "sum",
+        "temperature_2m": "mean",
+        "relative_humidity_2m": "mean",
+        "Pressure_mmHg": "mean"
+    })
+
+    daily.rename(columns={
+        "pm2_5": "PM2.5",
+        "pm10": "PM10",
+        "sulphur_dioxide": "SO2",
+        "CO_mg": "CO",
+        "ozone": "O3",
+        "nitrogen_dioxide": "NO2",
+        "precipitation": "Precipitation",
+        "temperature_2m": "Temperature",
+        "relative_humidity_2m": "Humidity",
+        "Pressure_mmHg": "Pressure"
+    }, inplace=True)
+
     daily["Latitude"] = lat
     daily["Longitude"] = lon
+    return daily
 
-    numeric_cols = [
-        "PM2.5",
-        "PM10",
-        "SO2",
-        "CO",
-        "O3",
-        "NO2",
-        "Precipitation",
-        "Temperature",
-        "Humidity",
-        "Pressure",
+def build_feature_matrix(df_input, trained_model):
+    # Align columns gracefully with whatever exact feature names the trained model expects
+    default_features = [
+        "PM2.5", "PM10", "SO2", "CO", "O3", "NO2",
+        "Precipitation", "Temperature", "Humidity", "Pressure",
+        "Latitude", "Longitude"
     ]
-    for c in numeric_cols:
-        daily[c] = daily[c].round(2)
-
-    meta = {"name": full_name, "lat": lat, "lon": lon}
-    return daily, meta
-
-
-def render_dashboard(df, location_title, file_prefix):
-    features = [
-        "PM2.5",
-        "PM10",
-        "SO2",
-        "CO",
-        "O3",
-        "NO2",
-        "Precipitation",
-        "Temperature",
-        "Humidity",
-        "Pressure",
-        "Latitude",
-        "Longitude",
-    ]
-
-    for col in features:
-        if col not in df.columns:
-            df[col] = None
-        df[col] = pd.to_numeric(df[col], errors="coerce")
-
-    df["Predicted_AQI"] = model.predict(df[features]).round(2)
-    df["AQI_Health_Category"] = df["Predicted_AQI"].apply(classify_aqi)
-
-    st.success(
-        f"✅ **VayuDrishti AI** generated predictions for **{location_title}** "
-        f"(Lat: `{df['Latitude'].iloc[0]:.4f}`, Lon: `{df['Longitude'].iloc[0]:.4f}`) across **{len(df)} days**!"
-    )
-
-    avg_aqi = df["Predicted_AQI"].mean()
-    max_aqi = df["Predicted_AQI"].max()
-    min_aqi = df["Predicted_AQI"].min()
-    dom_cat = df["AQI_Health_Category"].mode()[0]
-
-    m1, m2, m3, m4 = st.columns(4)
-    with m1:
-        st.markdown(
-            f'<div class="stat-card"><div class="stat-label">Average Predicted AQI</div><div class="stat-value">{avg_aqi:.1f}</div></div>',
-            unsafe_allow_html=True,
-        )
-    with m2:
-        st.markdown(
-            f'<div class="stat-card"><div class="stat-label">Peak AQI Forecasted</div><div class="stat-value">{max_aqi:.1f}</div></div>',
-            unsafe_allow_html=True,
-        )
-    with m3:
-        st.markdown(
-            f'<div class="stat-card"><div class="stat-label">Lowest AQI Forecasted</div><div class="stat-value">{min_aqi:.1f}</div></div>',
-            unsafe_allow_html=True,
-        )
-    with m4:
-        st.markdown(
-            f'<div class="stat-card"><div class="stat-label">Dominant Health Category</div><div class="stat-value" style="font-size:1.3rem;">{dom_cat}</div></div>',
-            unsafe_allow_html=True,
-        )
-
-    st.write("")
-
-    level, title, advice = get_health_and_eco_advisory(avg_aqi)
-    st.subheader("🩺 Public Health Precautions & Green Action Advisory")
-    if level == "success":
-        st.success(f"**{title}**\n\n{advice}")
-    elif level == "info":
-        st.info(f"**{title}**\n\n{advice}")
-    elif level == "warning":
-        st.warning(f"**{title}**\n\n{advice}")
+    if hasattr(trained_model, "feature_names_in_"):
+        expected_cols = list(trained_model.feature_names_in_)
     else:
-        st.error(f"**{title}**\n\n{advice}")
+        expected_cols = default_features
 
-    chart_col1, chart_col2 = st.columns(2)
-    with chart_col1:
-        st.subheader("📈 Future AQI Trend Over Time")
-        if "Date" in df.columns:
-            st.line_chart(df.set_index("Date")[["Predicted_AQI"]])
+    X = pd.DataFrame(index=df_input.index)
+    col_map_lower = {c.lower().strip(): c for c in df_input.columns}
+
+    aliases = {
+        "pm2.5": ["pm2.5", "pm2_5", "pm25"],
+        "pm10": ["pm10", "pm_10"],
+        "so2": ["so2", "sulphur_dioxide", "sulfur_dioxide"],
+        "co": ["co", "carbon_monoxide"],
+        "o3": ["o3", "ozone"],
+        "no2": ["no2", "nitrogen_dioxide"],
+        "precipitation": ["precipitation", "rainfall", "rain", "precip"],
+        "temperature": ["temperature", "temp", "temperature_2m", "at"],
+        "humidity": ["humidity", "rh", "relative_humidity", "relative_humidity_2m"],
+        "pressure": ["pressure", "bp", "bar_pressure", "surface_pressure"],
+        "latitude": ["latitude", "lat"],
+        "longitude": ["longitude", "lon", "lng"]
+    }
+
+    for col in expected_cols:
+        key = col.lower().strip()
+        matched = None
+        if key in col_map_lower:
+            matched = col_map_lower[key]
         else:
-            st.line_chart(df[["Predicted_AQI"]])
+            for _, alt_list in aliases.items():
+                if key in alt_list:
+                    for alt in alt_list:
+                        if alt in col_map_lower:
+                            matched = col_map_lower[alt]
+                            break
+        if matched is not None:
+            X[col] = pd.to_numeric(df_input[matched], errors="coerce").fillna(0.0)
+        else:
+            X[col] = 0.0
+    return X
 
-    with chart_col2:
-        st.subheader("📊 Air Quality Category Breakdown")
-        cat_counts = df["AQI_Health_Category"].value_counts()
-        st.bar_chart(cat_counts)
+def to_excel_bytes(df_export):
+    output = BytesIO()
+    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        df_export.to_excel(writer, index=False, sheet_name="VayuPragya_Forecast")
+    return output.getvalue()
 
-    st.subheader(f"📋 Forecast & Sensor Parameter Report — {location_title}")
-    st.dataframe(df, use_container_width=True)
+# ---------------------------------------------------------
+# 5. SIDEBAR: STANDARD AQI SCALE & TEAM CREDITS
+# ---------------------------------------------------------
+with st.sidebar:
+    st.markdown("## 🌿 VayuPragya AI")
+    st.caption("Global Atmospheric Foresight & AQI Intelligence Engine")
+    st.divider()
 
-    buffer = io.BytesIO()
-    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
-        df.to_excel(writer, index=False)
+    st.markdown("### 📊 CPCB Standard AQI Scale")
+    st.markdown("""
+    - **0 – 50:** 🟢 Good
+    - **51 – 100:** 🟡 Satisfactory
+    - **101 – 200:** 🟠 Moderate
+    - **201 – 300:** 🔴 Poor
+    - **301 – 400:** 🟣 Very Poor
+    - **401+:** ⚫ Severe
+    """)
+    st.divider()
 
-    st.download_button(
-        label="⬇️ Download VayuDrishti AI Forecast Report (.xlsx)",
-        data=buffer.getvalue(),
-        file_name=f"VayuDrishti_AI_{file_prefix}.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )
+    st.markdown("### 🏆 Invented & Developed By")
+    st.markdown("""
+    - **Priyanshu Sanjay Borde** *(Lead Developer & ML/DL Architect)*
+    - **Tanvi S Wadhekar** *(Data Engineering & Validation)*
+    - **Vaishnavi N Bhagat** *(Environmental Modeling & Analytics)*
+    - **Tanmay R Ravate** *(System Integration & Testing)*
+    """)
 
+    st.markdown("### 🎓 Project Guidance & Institution")
+    st.markdown("""
+    - **Guide:** Dr. Sushant Waghmare *(Department of Civil Engineering)*
+    - **Institution:** D.Y. Patil College of Engineering, Akurdi, Pune
+    """)
 
-# ==============================================================================
-# SIDEBAR: SCALE & INNOVATOR CREDITS
-# ==============================================================================
-st.sidebar.markdown("### 🍃 VayuDrishti AI")
-st.sidebar.caption("Global Future Air Quality Foresight Engine")
-st.sidebar.markdown("---")
-st.sidebar.subheader("📊 Standard AQI Scale")
-st.sidebar.markdown(
-    """
-- **0 – 50:** 🟢 Good
-- **51 – 100:** 🟡 Satisfactory
-- **101 – 200:** 🟠 Moderate
-- **201 – 300:** 🔴 Poor
-- **301 – 400:** 🟣 Very Poor
-- **401+:** ⚫ Severe
-"""
-)
+# ---------------------------------------------------------
+# 6. HERO BANNER & GREEN ACTION CARDS
+# ---------------------------------------------------------
+st.markdown("""
+<div class="hero-banner">
+    <div class="hero-badge">🌿 GLOBAL ATMOSPHERIC FORESIGHT & ECO-INTELLIGENCE</div>
+    <div class="hero-title">VayuPragya AI</div>
+    <p class="hero-sub">Next-Generation Global City Future AQI Forecasting, Health Shield & Urban Green Action Engine</p>
+</div>
+""", unsafe_allow_html=True)
 
-st.sidebar.markdown("---")
-st.sidebar.subheader("🏆 Invented & Developed By")
-for member in TEAM_MEMBERS:
-    st.sidebar.markdown(f"- **{member}**")
-st.sidebar.markdown(f"**🎓 Guided By:** {PROJECT_GUIDE}")
-st.sidebar.markdown(f"**🏛️ Institution:** {INSTITUTION_NAME}")
-
-# ==============================================================================
-# DUAL-MODE INTERFACE: LIVE GLOBAL CITY FORECAST vs. EXCEL UPLOAD
-# ==============================================================================
-tab1, tab2 = st.tabs(["🌍 Live Global City Forecast (Auto-Fetch)", "📂 Upload Station Excel (.xlsx)"])
-
-with tab1:
-    st.subheader("🌍 Predict Future AQI for Any City Worldwide")
-    st.markdown(
-        "Type any city name (e.g., **Pune**, **Buldhana**, **Mumbai**, **New Delhi**, **Tokyo**, **London**, **New York**). "
-        "**VayuDrishti AI** automatically fetches verified map coordinates, live atmospheric pollutants (`PM2.5`, `PM10`, `NO2`, `SO2`, `CO`, `O3`), "
-        "and meteorological parameters to forecast Future AQI."
-    )
-
-    search_col1, search_col2, search_col3 = st.columns([2.5, 1, 1])
-    with search_col1:
-        city_input = st.text_input("Enter City Name", value="Pune", placeholder="e.g. Pune, Mumbai, Tokyo, London...")
-    with search_col2:
-        days_input = st.selectbox("Forecast Horizon", options=[3, 5, 7], index=1, format_func=lambda d: f"{d} Days")
-    with search_col3:
-        st.write("")
-        st.write("")
-        fetch_btn = st.button("🚀 Fetch & Predict AQI", type="primary", use_container_width=True)
-
-    if fetch_btn or city_input:
-        if city_input.strip():
-            with st.spinner(f"🛰️ Connecting to global atmospheric & weather satellites for '{city_input}'..."):
-                try:
-                    live_df, meta = fetch_global_city_forecast(city_input.strip(), forecast_days=days_input)
-                    if live_df is None:
-                        st.warning(f"Could not find coordinates for '{city_input}'. Try checking the spelling or adding the country name.")
-                    else:
-                        # Display interactive map pin of the detected city!
-                        st.map(pd.DataFrame({"lat": [meta["lat"]], "lon": [meta["lon"]]}), zoom=10)
-                        clean_city_slug = city_input.strip().replace(" ", "_")
-                        render_dashboard(live_df, meta["name"], f"{clean_city_slug}_{days_input}Day_Forecast")
-                except Exception as e:
-                    st.error(f"Network or API error while fetching live city data: {e}")
-
-with tab2:
-    st.subheader("📂 Upload Custom Station Sensor Excel (.xlsx)")
-    col_a, col_b, col_c = st.columns([2, 1, 1])
-    with col_a:
-        custom_station = st.text_input("Custom Station / City Name", value="Pune (Panchwati, Pashan)")
-    with col_b:
-        custom_lat = st.number_input("Latitude", value=18.5416, format="%.6f")
-    with col_c:
-        custom_lon = st.number_input("Longitude", value=73.8064, format="%.6f")
-
-    override_coords = st.checkbox(
-        "Override Excel Coordinates with Custom Latitude & Longitude above",
-        value=False,
-    )
-
-    uploaded_file = st.file_uploader(
-        "Upload any station's sensor Excel file (.xlsx)",
-        type=["xlsx"],
-    )
-
-    if uploaded_file is not None:
-        df_up = pd.read_excel(uploaded_file)
-        df_up.columns = [str(c).strip() for c in df_up.columns]
-        df_up = df_up.rename(columns={"SO2 ug/m3": "SO2", "NO2 ug/m3": "NO2"})
-
-        if override_coords or "Latitude" not in df_up.columns:
-            df_up["Latitude"] = custom_lat
-        if override_coords or "Longitude" not in df_up.columns:
-            df_up["Longitude"] = custom_lon
-
-        render_dashboard(df_up, custom_station, uploaded_file.name.replace(".xlsx", ""))
-
-# ==============================================================================
-# FOOTER CREDITS
-# ==============================================================================
-team_html = "".join([f"<li><b>{member}</b></li>" for member in TEAM_MEMBERS])
-st.markdown(
-    f"""
-    <div class="credits-card">
-        <h3>🏅 Project Innovation & Research Credits</h3>
-        <p><b>VayuDrishti AI</b> — a Global Future AQI Prediction &amp; Environmental Advisory System — was conceptualized, engineered, and validated by our research team to enable proactive air quality forecasting and sustainable urban planning.</p>
-        <ul>{team_html}</ul>
-        <p><b>🎓 Under the Esteemed Guidance of:</b> {PROJECT_GUIDE}<br>
-        <b>🏛️ Institution:</b> {INSTITUTION_NAME}<br>
-        <b>🌱 Mission:</b> <i>"Save Trees, Curb Emissions, and Safeguard Clean Air for Future Generations."</i></p>
+col_c1, col_c2, col_c3 = st.columns(3)
+with col_c1:
+    st.markdown("""
+    <div class="eco-card">
+        <h4>🏭 Emission Surveillance</h4>
+        <p style="font-size:0.9rem; color:#cbd5e1;">Real-time tracking of NO₂, SO₂, and CO prevents industrial and vehicular pollution spikes.</p>
     </div>
-    """,
-    unsafe_allow_html=True,
-)
+    """, unsafe_allow_html=True)
+with col_c2:
+    st.markdown("""
+    <div class="eco-card-green">
+        <h4>🌱 One Citizen, One Tree</h4>
+        <p style="font-size:0.9rem; color:#ecfdf5;">A single mature tree absorbs ~22 kg of CO₂ annually and cools urban heat islands.</p>
+    </div>
+    """, unsafe_allow_html=True)
+with col_c3:
+    st.markdown("""
+    <div class="eco-card">
+        <h4>🌳 Urban Forest Canopy</h4>
+        <p style="font-size:0.9rem; color:#cbd5e1;">Native trees like Banyan, Peepal & Neem act as natural bio-filters trapping PM2.5 and PM10.</p>
+    </div>
+    """, unsafe_allow_html=True)
+
+green_quotes = [
+    "A single mature tree can absorb up to 22 kg of carbon dioxide per year and trap harmful particulate matter. Save Trees, Breathe Clean.",
+    "Clean air is a fundamental right—every vehicle switched to public transit lowers urban PM2.5 and NO₂ concentrations.",
+    "Planting native green buffers along highways reduces roadside particulate pollution by up to 40%."
+]
+st.markdown(f"""
+<div class="quote-box">
+    🌿 <strong>Green Thought of the Moment:</strong> "{random.choice(green_quotes)}"
+</div>
+""", unsafe_allow_html=True)
+
+# ---------------------------------------------------------
+# 7. MAIN WORKSPACE TABS
+# ---------------------------------------------------------
+tab_global, tab_excel = st.tabs([
+    "🌍 Live Global City Forecast (Auto-Fetch)",
+    "📂 Upload Station Excel (.xlsx)"
+])
+
+# === TAB 1: LIVE GLOBAL CITY FORECAST ===
+with tab_global:
+    st.subheader("🌍 Predict Future AQI for Any City Worldwide")
+    st.caption("Powered by VayuPragya AI Random Forest Engine + Live Global Atmospheric & Weather APIs")
+
+    g_col1, g_col2, g_col3 = st.columns([3, 1.5, 1.2])
+    with g_col1:
+        city_query = st.text_input("Enter City Name (e.g., Pune, Mumbai, Buldhana, Tokyo, London, New York)", value="Pune")
+    with g_col2:
+        horizon_days = st.selectbox("Forecast Horizon", options=[3, 5, 7], index=1, format_func=lambda d: f"{d}-Day Forecast")
+    with g_col3:
+        st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+        run_global = st.button("🚀 Forecast Live AQI", use_container_width=True, type="primary")
+
+    if run_global and model is not None:
+        if not city_query.strip():
+            st.warning("Please enter a valid city name.")
+        else:
+            with st.spinner(f"Fetching live satellite & atmospheric telemetry for '{city_query}'..."):
+                try:
+                    geo = fetch_city_coordinates(city_query.strip())
+                    if geo is None:
+                        st.error(f"Could not find coordinates for '{city_query}'. Try a nearby major city name.")
+                    else:
+                        df_forecast = fetch_global_forecast(geo["lat"], geo["lon"], forecast_days=horizon_days)
+                        X_features = build_feature_matrix(df_forecast, model)
+                        preds = model.predict(X_features)
+                        df_forecast["Predicted_AQI"] = np.round(preds, 1)
+                        df_forecast["Category"] = df_forecast["Predicted_AQI"].apply(lambda v: get_aqi_category(v)[0])
+
+                        location_label = ", ".join([p for p in [geo["name"], geo["admin1"], geo["country"]] if p])
+                        st.success(f"📍 **Target Location:** {location_label} (Lat: `{geo['lat']:.4f}`, Lon: `{geo['lon']:.4f}`)")
+
+                        today_row = df_forecast.iloc[0]
+                        today_aqi = today_row["Predicted_AQI"]
+                        cat_name, cat_color, cat_bg, health_msg = get_aqi_category(today_aqi)
+
+                        m1, m2, m3, m4 = st.columns(4)
+                        m1.metric("Today's Predicted AQI", f"{today_aqi:.1f}", cat_name)
+                        m2.metric("PM2.5 (µg/m³)", f"{today_row['PM2.5']:.1f}")
+                        m3.metric("PM10 (µg/m³)", f"{today_row['PM10']:.1f}")
+                        m4.metric("Temp / Humidity", f"{today_row['Temperature']:.1f}°C / {today_row['Humidity']:.0f}%")
+
+                        st.markdown(f"""
+                        <div style="background:{cat_bg}; border-left:5px solid {cat_color}; padding:1rem 1.2rem; border-radius:10px; margin:1rem 0; color:#1e293b;">
+                            <strong style="color:{cat_color}; font-size:1.05rem;">🛡️ VayuPragya Health Shield ({cat_name} — AQI {today_aqi:.1f}):</strong><br/>
+                            <span>{health_msg}</span>
+                        </div>
+                        """, unsafe_allow_html=True)
+
+                        c_chart, c_map = st.columns([2, 1])
+                        with c_chart:
+                            st.markdown("#### 📈 Multi-Day Future AQI Trajectory")
+                            chart_df = df_forecast[["Date", "Predicted_AQI"]].set_index("Date")
+                            st.line_chart(chart_df)
+                        with c_map:
+                            st.markdown("#### 🗺️ Monitoring Coordinates")
+                            st.map(pd.DataFrame({"lat": [geo["lat"]], "lon": [geo["lon"]]}), zoom=9)
+
+                        st.markdown("#### 📋 Detailed Atmospheric & Predicted AQI Breakdown")
+                        display_cols = [
+                            "Date", "Predicted_AQI", "Category", "PM2.5", "PM10",
+                            "NO2", "SO2", "CO", "O3", "Temperature", "Humidity", "Precipitation", "Pressure"
+                        ]
+                        st.dataframe(df_forecast[display_cols].round(2), use_container_width=True)
+
+                        excel_bytes = to_excel_bytes(df_forecast[display_cols].round(2))
+                        st.download_button(
+                            label="📥 Download VayuPragya AI Forecast Report (.xlsx)",
+                            data=excel_bytes,
+                            file_name=f"VayuPragya_AI_{geo['name']}_Forecast.xlsx",
+                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                        )
+                except Exception as exc:
+                    st.error(f"Error fetching live data: {exc}")
+
+# === TAB 2: STATION EXCEL UPLOAD ===
+with tab_excel:
+    st.subheader("📂 Station Excel Batch Prediction (.xlsx)")
+    st.caption("Upload CPCB / monitoring station Excel files with pollutant & meteorological columns.")
+
+    ex_c1, ex_c2, ex_c3 = st.columns(3)
+    with ex_c1:
+        station_name = st.text_input("Monitoring Station Name", value="Pune_CPCB_Station")
+    with ex_c2:
+        override_lat = st.number_input("Station Latitude", value=18.5204, format="%.4f")
+    with ex_c3:
+        override_lon = st.number_input("Station Longitude", value=73.8567, format="%.4f")
+
+    apply_coords = st.checkbox("Override Latitude & Longitude in uploaded file with values above", value=True)
+    uploaded_file = st.file_uploader("Upload Station Excel File (.xlsx)", type=["xlsx"])
+
+    if uploaded_file is not None and model is not None:
+        try:
+            df_up = pd.read_excel(uploaded_file)
+            if apply_coords:
+                df_up["Latitude"] = override_lat
+                df_up["Longitude"] = override_lon
+
+            X_up = build_feature_matrix(df_up, model)
+            df_up["Predicted_AQI"] = np.round(model.predict(X_up), 1)
+            df_up["AQI_Category"] = df_up["Predicted_AQI"].apply(lambda v: get_aqi_category(v)[0])
+
+            avg_aqi = df_up["Predicted_AQI"].mean()
+            max_aqi = df_up["Predicted_AQI"].max()
+            cat_name, cat_color, cat_bg, health_msg = get_aqi_category(avg_aqi)
+
+            s1, s2, s3 = st.columns(3)
+            s1.metric("Records Processed", len(df_up))
+            s2.metric("Mean Predicted AQI", f"{avg_aqi:.1f}", cat_name)
+            s3.metric("Peak Predicted AQI", f"{max_aqi:.1f}")
+
+            st.markdown(f"""
+            <div style="background:{cat_bg}; border-left:5px solid {cat_color}; padding:1rem 1.2rem; border-radius:10px; margin:1rem 0; color:#1e293b;">
+                <strong style="color:{cat_color};">🛡️ Station Health Advisory ({station_name} — {cat_name}):</strong><br/>
+                <span>{health_msg}</span>
+            </div>
+            """, unsafe_allow_html=True)
+
+            st.dataframe(df_up, use_container_width=True)
+
+            out_bytes = to_excel_bytes(df_up)
+            st.download_button(
+                label="📥 Download Station AQI Predictions (.xlsx)",
+                data=out_bytes,
+                file_name=f"VayuPragya_AI_{station_name}_Predictions.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            )
+        except Exception as exc:
+            st.error(f"Failed to process uploaded Excel file: {exc}")
+
+st.divider()
+st.caption("© 2026 VayuPragya AI — Department of Civil Engineering, D.Y. Patil College of Engineering, Akurdi, Pune.")
