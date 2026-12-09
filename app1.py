@@ -657,32 +657,7 @@ with tab_global:
                         )
                 except Exception as exc:
                     st.error(f"Error fetching live data: {exc}")
-                        # Color-Coded Multi-Day / Multi-Month Forecast Table
-                        st.markdown(f"#### 📋 Detailed AQI Forecast Report ({from_date} to {to_date})")
-                        display_cols = [
-                            "Date", "Predicted_AQI", "Category",
-                            "PM2.5", "PM10", "NO2", "SO2", "CO", "O3",
-                            "Temperature", "Humidity", "Precipitation"
-                        ]
-                        report_df = df_forecast[display_cols].copy()
-                        for num_col in ["PM2.5", "PM10", "NO2", "SO2", "CO", "O3", "Temperature", "Humidity", "Precipitation"]:
-                            report_df[num_col] = report_df[num_col].round(2)
-
-                        styled_global = report_df.style.map(style_category_cell, subset=["Category"])
-                        st.dataframe(styled_global, use_container_width=True)
-
-                        render_aqi_legend_banner()
-
-                        # Excel Export Button for Custom Date Range
-                        city_slug = geo["name"].replace(" ", "_")
-                        global_excel_bytes = to_excel_bytes(report_df)
-                        st.download_button(
-                            label=f"📥 Download {geo['name']} AQI Forecast ({from_date} to {to_date}) (.xlsx)",
-                            data=global_excel_bytes,
-                            file_name=f"VayuPragya_AI_{city_slug}_{from_date}_to_{to_date}.xlsx",
-                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            key="download_global_forecast_xlsx"
-                        )
+                    
                         # Bottom AQI Severity Legend Banner
                         render_aqi_legend_banner()
 
