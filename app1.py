@@ -652,33 +652,15 @@ with tab_global:
                         # Bottom AQI Severity Legend Banner
                         render_aqi_legend_banner()
 
-
+                        excel_bytes = to_excel_bytes(df_display)
+                        st.download_button(
                             label="📥 Download VayuPragya AI Forecast Report (.xlsx)",
                             data=excel_bytes,
-                            file_name=f"VayuPragya_AI_{geo['name']}_Forecast.xlsx",
+                            file_name=f"VayuPragya_AI_{geo['name']}_Forecast_{from_date}_to_{to_date}.xlsx",
                             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                         )
-               
-               st.dataframe(styled_df, use_container_width=True)
-
-                   # Bottom AQI Severity Legend Banner
-                   render_aqi_legend_banner()
-
-                   excel_bytes = to_excel_bytes(df_display)
-                   st.download_button(
-                   label="📥 Download VayuPragya AI Forecast Report (.xlsx)",
-                   data=excel_bytes,
-                   file_name=f"VayuPragya_AI_{geo['name']}_Forecast_{from_date}_to_{to_date}.xlsx",
-                   mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                   )
-                   except Exception as exc:
-                   st.error(f"Error fetching live data: {exc}")
-                    
-
-
-# === TAB 2: STATION EXCEL UPLOAD ===
-with tab_excel:
-    st.subheader("📂 Station Excel Batch Prediction (.xlsx)")
+                except Exception as exc:
+                    st.error(f"Error fetching live data: {exc}")
 
 
 # === TAB 2: STATION EXCEL UPLOAD ===
