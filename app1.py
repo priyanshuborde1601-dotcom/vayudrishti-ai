@@ -439,10 +439,14 @@ def load_local_image_b64(filepath):
             return base64.b64encode(f.read()).decode("utf-8")
     return ""
 
-LOGO_B64 = load_local_image_b64("logo.png")
-EMISSION_B64 = load_local_image_b64("emission.png")
-ONE_TREE_B64 = load_local_image_b64("one_tree.png")
-CANOPY_B64 = load_local_image_b64("urban_canopy.png")
+import glob
+
+logo_matches = glob.glob("VayuPragya AI*.png") or glob.glob("logo*.png")
+LOGO_B64 = load_local_image_b64(logo_matches[0]) if logo_matches else ""
+EMISSION_B64 = load_local_image_b64("Emission.png")
+ONE_TREE_B64 = load_local_image_b64("One citizen one tree.png")
+CANOPY_B64 = load_local_image_b64("Urban Forest canopy.png")
+
 
 # ---------------------------------------------------------
 # 5. SIDEBAR: STANDARD AQI SCALE & TEAM CREDITS
@@ -648,28 +652,28 @@ with tab_global:
                         # Bottom AQI Severity Legend Banner
                         render_aqi_legend_banner()
 
-                        excel_bytes = to_excel_bytes(df_display)
-                        st.download_button(
+
                             label="📥 Download VayuPragya AI Forecast Report (.xlsx)",
                             data=excel_bytes,
                             file_name=f"VayuPragya_AI_{geo['name']}_Forecast.xlsx",
                             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                         )
-                except Exception as exc:
-                    st.error(f"Error fetching live data: {exc}")
-                    
-                        # Bottom AQI Severity Legend Banner
-                        render_aqi_legend_banner()
+               
+               st.dataframe(styled_df, use_container_width=True)
 
-                        excel_bytes = to_excel_bytes(df_display)
-                        st.download_button(
-                            label="📥 Download VayuPragya AI Forecast Report (.xlsx)",
-                            data=excel_bytes,
-                            file_name=f"VayuPragya_AI_{geo['name']}_Forecast_{from_date}_to_{to_date}.xlsx",
-                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                        )
-                except Exception as exc:
-                    st.error(f"Error fetching live data: {exc}")
+                   # Bottom AQI Severity Legend Banner
+                   render_aqi_legend_banner()
+
+                   excel_bytes = to_excel_bytes(df_display)
+                   st.download_button(
+                   label="📥 Download VayuPragya AI Forecast Report (.xlsx)",
+                   data=excel_bytes,
+                   file_name=f"VayuPragya_AI_{geo['name']}_Forecast_{from_date}_to_{to_date}.xlsx",
+                   mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                   )
+                   except Exception as exc:
+                   st.error(f"Error fetching live data: {exc}")
+                    
 
 
 # === TAB 2: STATION EXCEL UPLOAD ===
