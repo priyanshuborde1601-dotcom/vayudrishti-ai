@@ -521,11 +521,12 @@ tab_global, tab_excel, tab_team = st.tabs([
 ])
 
 # === TAB 1: LIVE GLOBAL CITY FORECAST ===
+
 with tab_global:
     st.subheader("🌍 Predict Future AQI for Any City Worldwide")
     st.caption("Powered by VayuPragya AI Random Forest Engine + Live Global Atmospheric & Weather APIs")
 
-      from datetime import date, timedelta
+    from datetime import date, timedelta
 
     today_dt = date.today()
     max_forecast_dt = today_dt + timedelta(days=1825)
@@ -550,7 +551,7 @@ with tab_global:
     with g_col4:
         st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
         run_global = st.button("🚀 Forecast Live AQI", use_container_width=True, type="primary")
-
+        
     if run_global and model is not None:
         if not city_query.strip():
             st.warning("Please enter a valid city name.")
