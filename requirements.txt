@@ -1,8 +1,0 @@
-streamlit
-pandas
-numpy
-joblib
-requests
-openpyxl
-scikit-learn
-
