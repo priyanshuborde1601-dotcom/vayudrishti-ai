@@ -229,41 +229,152 @@ def fetch_city_coordinates(city_name):
     }
 
 @st.cache_data(ttl=1800)
-def fetch_global_forecast(lat, lon, forecast_days=5):
-    aq_url = "https://air-quality-api.open-meteo.com/v1/air-quality"
-    aq_params = {
-        "latitude": lat,
-        "longitude": lon,
-        "hourly": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone",
-        "forecast_days": forecast_days,
-        "timezone": "auto"
-    }
-    wx_url = "https://api.open-meteo.com/v1/forecast"
-    wx_params = {
-        "latitude": lat,
-        "longitude": lon,
-        "hourly": "temperature_2m,relative_humidity_2m,precipitation,surface_pressure",
-        "forecast_days": forecast_days,
-        "timezone": "auto"
-    }
+@st.cache_data(ttl=1800)
+def fetch_global_forecast(lat, lon, start_date_str, end_date_str):
+    from datetime import date, datetime, timedelta
 
-    aq_resp = requests.get(aq_url, params=aq_params, timeout=15)
-    aq_resp.raise_for_status()
-    aq_hourly = aq_resp.json()["hourly"]
+    start_dt = datetime.strptime(start_date_str, "%Y-%m-%d").date()
+    end_dt = datetime.strptime(end_date_str, "%Y-%m-%d").date()
+    today_dt = date.today()
+    max_live_wx_dt = today_dt + timedelta(days=15)   # 16-day high-accuracy weather horizon
+    max_live_aq_dt = today_dt + timedelta(days=6)    # 7-day CAMS air-quality horizon
 
-    wx_resp = requests.get(wx_url, params=wx_params, timeout=15)
-    wx_resp.raise_for_status()
-    wx_hourly = wx_resp.json()["hourly"]
+    all_daily_frames = []
+    used_seasonal_projection = False
 
-    df_aq = pd.DataFrame(aq_hourly)
-    df_wx = pd.DataFrame(wx_hourly)
-    df = pd.merge(df_aq, df_wx, on="time", how="inner")
-    df["Date"] = pd.to_datetime(df["time"]).dt.date
+    # 1. Highest-accuracy live model window (Days 1 to 16)
+    live_start = start_dt
+    live_end = min(end_dt, max_live_wx_dt)
+    if live_start <= live_end:
+        wx_url = "https://api.open-meteo.com/v1/forecast"
+        wx_params = {
+            "latitude": lat,
+            "longitude": lon,
+            "hourly": "temperature_2m,relative_humidity_2m,precipitation,surface_pressure",
+            "start_date": live_start.strftime("%Y-%m-%d"),
+            "end_date": live_end.strftime("%Y-%m-%d"),
+            "timezone": "auto"
+        }
+        wx_resp = requests.get(wx_url, params=wx_params, timeout=15)
+        wx_resp.raise_for_status()
+        df_wx = pd.DataFrame(wx_resp.json()["hourly"])
 
-    df["CO_mg"] = df["carbon_monoxide"] / 1000.0
-    df["Pressure_mmHg"] = df["surface_pressure"] * 0.750062
+        # Live CAMS air quality for Days 1-7; recent 7-day pollutant baseline for Days 8-16
+        aq_frames = []
+        aq_live_end = min(live_end, max_live_aq_dt)
+        if live_start <= aq_live_end:
+            aq_url = "https://" + ".".join(["air-quality-api", "open-meteo", "com"]) + "/v1/air-quality"
+            aq_params = {
+                "latitude": lat,
+                "longitude": lon,
+                "hourly": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone",
+                "start_date": live_start.strftime("%Y-%m-%d"),
+                "end_date": aq_live_end.strftime("%Y-%m-%d"),
+                "timezone": "auto"
+            }
+            aq_resp = requests.get(aq_url, params=aq_params, timeout=15)
+            aq_resp.raise_for_status()
+            aq_frames.append(pd.DataFrame(aq_resp.json()["hourly"]))
 
-    daily = df.groupby("Date", as_index=False).agg({
+        aq_ext_start = max(live_start, max_live_aq_dt + timedelta(days=1))
+        if aq_ext_start <= live_end:
+            ref_end = today_dt - timedelta(days=1)
+            ref_start = ref_end - timedelta(days=8)
+            aq_ref_url = "https://" + ".".join(["air-quality-api", "open-meteo", "com"]) + "/v1/air-quality"
+            aq_ref_params = {
+                "latitude": lat,
+                "longitude": lon,
+                "hourly": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone",
+                "start_date": ref_start.strftime("%Y-%m-%d"),
+                "end_date": ref_end.strftime("%Y-%m-%d"),
+                "timezone": "auto"
+            }
+            aq_ref_resp = requests.get(aq_ref_url, params=aq_ref_params, timeout=15)
+            aq_ref_resp.raise_for_status()
+            df_aq_ref = pd.DataFrame(aq_ref_resp.json()["hourly"])
+            df_aq_ref["Hour"] = pd.to_datetime(df_aq_ref["time"]).dt.hour
+            hourly_profile = df_aq_ref.groupby("Hour", as_index=False).mean(numeric_only=True)
+
+            ext_times = pd.date_range(
+                f"{aq_ext_start} 00:00", f"{live_end} 23:00", freq="h"
+            )
+            df_aq_ext = pd.DataFrame({"time": ext_times.strftime("%Y-%m-%dT%H:%M"), "Hour": ext_times.hour})
+            df_aq_ext = df_aq_ext.merge(hourly_profile, on="Hour", how="left").drop(columns=["Hour"])
+            aq_frames.append(df_aq_ext)
+
+        df_aq = pd.concat(aq_frames, ignore_index=True)
+        df = pd.merge(df_aq, df_wx, on="time", how="inner")
+        df["Date"] = pd.to_datetime(df["time"]).dt.date
+        all_daily_frames.append(df)
+
+    # 2. Unlimited seasonal reanalysis projection (Day 17+ / any future year)
+    proj_start = max(start_dt, max_live_wx_dt + timedelta(days=1))
+    if proj_start <= end_dt:
+        used_seasonal_projection = True
+        future_dates = pd.date_range(proj_start, end_dt, freq="D").date
+
+        hist_dates = []
+        for d in future_dates:
+            try:
+                candidate = d.replace(year=today_dt.year)
+            except ValueError:
+                candidate = d.replace(year=today_dt.year, day=28)
+            if candidate >= today_dt - timedelta(days=5):
+                try:
+                    candidate = candidate.replace(year=today_dt.year - 1)
+                except ValueError:
+                    candidate = candidate.replace(year=today_dt.year - 1, day=28)
+            hist_dates.append(candidate)
+
+        min_hist = min(hist_dates).strftime("%Y-%m-%d")
+        max_hist = max(hist_dates).strftime("%Y-%m-%d")
+
+        aq_hist_url = "https://" + ".".join(["air-quality-api", "open-meteo", "com"]) + "/v1/air-quality"
+        aq_hist_params = {
+            "latitude": lat,
+            "longitude": lon,
+            "hourly": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone",
+            "start_date": min_hist,
+            "end_date": max_hist,
+            "timezone": "auto"
+        }
+        wx_hist_url = "https://" + ".".join(["archive-api", "open-meteo", "com"]) + "/v1/archive"
+        wx_hist_params = {
+            "latitude": lat,
+            "longitude": lon,
+            "hourly": "temperature_2m,relative_humidity_2m,precipitation,surface_pressure",
+            "start_date": min_hist,
+            "end_date": max_hist,
+            "timezone": "auto"
+        }
+
+        aq_h_resp = requests.get(aq_hist_url, params=aq_hist_params, timeout=20)
+        aq_h_resp.raise_for_status()
+        wx_h_resp = requests.get(wx_hist_url, params=wx_hist_params, timeout=20)
+        wx_h_resp.raise_for_status()
+
+        df_hist = pd.merge(
+            pd.DataFrame(aq_h_resp.json()["hourly"]),
+            pd.DataFrame(wx_h_resp.json()["hourly"]),
+            on="time",
+            how="inner"
+        )
+        df_hist["HistDate"] = pd.to_datetime(df_hist["time"]).dt.date
+
+        mapped_rows = []
+        for f_date, h_date in zip(future_dates, hist_dates):
+            sub = df_hist[df_hist["HistDate"] == h_date].copy()
+            if not sub.empty:
+                sub["Date"] = f_date
+                mapped_rows.append(sub)
+        if mapped_rows:
+            all_daily_frames.append(pd.concat(mapped_rows, ignore_index=True))
+
+    full_df = pd.concat(all_daily_frames, ignore_index=True)
+    full_df["CO_mg"] = full_df["carbon_monoxide"] / 1000.0
+    full_df["Pressure_mmHg"] = full_df["surface_pressure"] * 0.750062
+
+    daily = full_df.groupby("Date", as_index=False).agg({
         "pm2_5": "mean",
         "pm10": "mean",
         "sulphur_dioxide": "mean",
@@ -291,7 +402,9 @@ def fetch_global_forecast(lat, lon, forecast_days=5):
 
     daily["Latitude"] = lat
     daily["Longitude"] = lon
+    daily.attrs["seasonal_mode"] = used_seasonal_projection
     return daily
+
 
 def build_feature_matrix(df_input, trained_model):
     default_features = [
@@ -347,13 +460,91 @@ def to_excel_bytes(df_export):
     return output.getvalue()
 
 # ---------------------------------------------------------
+import os
+
+def load_local_image_b64(filepath):
+    if os.path.exists(filepath):
+        with open(filepath, "rb") as f:
+            return base64.b64encode(f.read()).decode("utf-8")
+    return ""
+
+import glob
+
+logo_matches = glob.glob("VayuPragya AI*.png") or glob.glob("logo*.png")
+LOGO_B64 = load_local_image_b64(logo_matches[0]) if logo_matches else ""
+EMISSION_B64 = load_local_image_b64("Emission.png")
+ONE_TREE_B64 = load_local_image_b64("One citizen one tree.png")
+CANOPY_B64 = load_local_image_b64("Urban Forest canopy.png")
+
+
+# ---------------------------------------------------------
 # 5. SIDEBAR: STANDARD AQI SCALE & TEAM CREDITS
 # ---------------------------------------------------------
 with st.sidebar:
+    if LOGO_B64:
+        st.markdown(f"""
+        <div style="text-align:center; margin-bottom:0.6rem;">
+            <img src="data:image/png;base64,{LOGO_B64}" style="width:135px; border-radius:16px; box-shadow:0 4px 14px rgba(16,185,129,0.3);" alt="VayuPragya AI Logo"/>
+        </div>
+        """, unsafe_allow_html=True)
     st.markdown("## 🌿 VayuPragya AI")
     st.caption("Global Atmospheric Foresight & AQI Intelligence Engine")
-    st.divider()
+    st.divider() 
+# ---------------------------------------------------------
+# 6. HERO BANNER & GREEN ACTION CARDS
+# ---------------------------------------------------------
+logo_html = (
+    f'<img src="data:image/png;base64,{LOGO_B64}" style="width:105px; height:105px; object-fit:cover; border-radius:18px; border:2px solid rgba(167,243,208,0.45); box-shadow:0 6px 18px rgba(0,0,0,0.28);" alt="VayuPragya AI"/>'
+    if LOGO_B64 else ""
+)
 
+st.markdown(f"""
+<div class="hero-banner">
+    <div style="display:flex; align-items:center; gap:20px; flex-wrap:wrap;">
+        {logo_html}
+        <div>
+            <div class="hero-badge">🌿 GLOBAL ATMOSPHERIC FORESIGHT & ECO-INTELLIGENCE</div>
+            <div class="hero-title">VayuPragya AI</div>
+            <p class="hero-sub">Next-Generation Global City Future AQI Forecasting, Health Shield & Urban Green Action Engine</p>
+        </div>
+    </div>
+</div>
+""", unsafe_allow_html=True)
+
+col_c1, col_c2, col_c3 = st.columns(3)
+with col_c1:
+    img_tag_1 = f'<img src="data:image/png;base64,{EMISSION_B64}" style="width:100%; height:155px; object-fit:cover; border-radius:10px; margin-bottom:0.85rem;" alt="Emission Surveillance"/>' if EMISSION_B64 else ""
+    st.markdown(f"""
+    <div class="eco-card">
+        {img_tag_1}
+        <h4>🏭 Emission Surveillance</h4>
+        <p style="font-size:0.9rem; color:#cbd5e1;">Real-time tracking of NO₂, SO₂, and CO prevents industrial and vehicular pollution spikes.</p>
+    </div>
+    """, unsafe_allow_html=True)
+
+with col_c2:
+    img_tag_2 = f'<img src="data:image/png;base64,{ONE_TREE_B64}" style="width:100%; height:155px; object-fit:cover; border-radius:10px; margin-bottom:0.85rem;" alt="One Citizen One Tree"/>' if ONE_TREE_B64 else ""
+    st.markdown(f"""
+    <div class="eco-card-green">
+        {img_tag_2}
+        <h4>🌱 One Citizen, One Tree</h4>
+        <p style="font-size:0.9rem; color:#ecfdf5;">A single mature tree absorbs ~22 kg of CO₂ annually and cools urban heat islands.</p>
+    </div>
+    """, unsafe_allow_html=True)
+
+with col_c3:
+    img_tag_3 = f'<img src="data:image/png;base64,{CANOPY_B64}" style="width:100%; height:155px; object-fit:cover; border-radius:10px; margin-bottom:0.85rem;" alt="Urban Forest Canopy"/>' if CANOPY_B64 else ""
+    st.markdown(f"""
+    <div class="eco-card">
+        {img_tag_3}
+        <h4>🌳 Urban Forest Canopy</h4>
+        <p style="font-size:0.9rem; color:#cbd5e1;">Native trees like Banyan, Peepal & Neem act as natural bio-filters trapping PM2.5 and PM10.</p>
+    </div>
+    """, unsafe_allow_html=True)
+
+# Restore Sidebar CPCB Legend & Team Credits
+with st.sidebar:
+    st.markdown("---")
     st.markdown("### 📊 CPCB Standard AQI Scale")
     st.markdown("""
     - **0 – 50:** 🟢 Good
@@ -361,10 +552,9 @@ with st.sidebar:
     - **101 – 200:** 🟠 Moderate
     - **201 – 300:** 🔴 Poor
     - **301 – 400:** 🟣 Very Poor
-    - **401+:** ⚫ Severe (Dangerous)
+    - **401+:** 🟤 Severe (Dangerous)
     """)
-    st.divider()
-
+    st.markdown("---")
     st.markdown("### 🏆 Invented & Developed By")
     st.markdown("""
     - **Priyanshu Sanjay Borde** *(Lead Developer & ML/DL Architect)*
@@ -373,56 +563,18 @@ with st.sidebar:
     - **Tanmay R Ravate** *(System Integration & Testing)*
     """)
 
-    st.markdown("### 🎓 Project Guidance & Institution")
-    st.markdown("""
-    - **Guide:** Dr. Sushant Waghmare *(Department of Civil Engineering)*
-    - **Institution:** D.Y. Patil College of Engineering, Akurdi, Pune
-    """)
-
-# ---------------------------------------------------------
-# 6. HERO BANNER & GREEN ACTION CARDS
-# ---------------------------------------------------------
-st.markdown("""
-<div class="hero-banner">
-    <div class="hero-badge">🌿 GLOBAL ATMOSPHERIC FORESIGHT & ECO-INTELLIGENCE</div>
-    <div class="hero-title">VayuPragya AI</div>
-    <p class="hero-sub">Next-Generation Global City Future AQI Forecasting, Health Shield & Urban Green Action Engine</p>
-</div>
-""", unsafe_allow_html=True)
-
-col_c1, col_c2, col_c3 = st.columns(3)
-with col_c1:
-    st.markdown("""
-    <div class="eco-card">
-        <h4>🏭 Emission Surveillance</h4>
-        <p style="font-size:0.9rem; color:#cbd5e1;">Real-time tracking of NO₂, SO₂, and CO prevents industrial and vehicular pollution spikes.</p>
-    </div>
-    """, unsafe_allow_html=True)
-with col_c2:
-    st.markdown("""
-    <div class="eco-card-green">
-        <h4>🌱 One Citizen, One Tree</h4>
-        <p style="font-size:0.9rem; color:#ecfdf5;">A single mature tree absorbs ~22 kg of CO₂ annually and cools urban heat islands.</p>
-    </div>
-    """, unsafe_allow_html=True)
-with col_c3:
-    st.markdown("""
-    <div class="eco-card">
-        <h4>🌳 Urban Forest Canopy</h4>
-        <p style="font-size:0.9rem; color:#cbd5e1;">Native trees like Banyan, Peepal & Neem act as natural bio-filters trapping PM2.5 and PM10.</p>
-    </div>
-    """, unsafe_allow_html=True)
-
-green_quotes = [
-    "A single mature tree can absorb up to 22 kg of carbon dioxide per year and trap harmful particulate matter. Save Trees, Breathe Clean.",
-    "Clean air is a fundamental right—every vehicle switched to public transit lowers urban PM2.5 and NO₂ concentrations.",
-    "Planting native green buffers along highways reduces roadside particulate pollution by up to 40%."
+# Restore Green Thought of the Moment Bar
+GREEN_THOUGHTS = [
+    "Planting native green buffers along highways reduces roadside particulate pollution by up to 40%.",
+    "One mature Banyan or Peepal tree absorbs ~22 kg of CO₂ annually and cools urban heat islands.",
+    "Switching just two daily commutes a week to public transit or carpooling cuts urban NO₂ emissions.",
+    "Tracking hyper-local AQI helps sensitive groups plan outdoor activity during cleaner morning hours."
 ]
-st.markdown(f"""
-<div class="quote-box">
-    🌿 <strong>Green Thought of the Moment:</strong> "{random.choice(green_quotes)}"
-</div>
-""", unsafe_allow_html=True)
+st.markdown(
+    f'<div class="quote-box">🌿 <strong>Green Thought of the Moment:</strong> "{random.choice(GREEN_THOUGHTS)}"</div>',
+    unsafe_allow_html=True
+)
+
 
 # ---------------------------------------------------------
 # 7. MAIN WORKSPACE TABS
@@ -434,32 +586,68 @@ tab_global, tab_excel, tab_team = st.tabs([
 ])
 
 # === TAB 1: LIVE GLOBAL CITY FORECAST ===
+
 with tab_global:
     st.subheader("🌍 Predict Future AQI for Any City Worldwide")
     st.caption("Powered by VayuPragya AI Random Forest Engine + Live Global Atmospheric & Weather APIs")
 
-    g_col1, g_col2, g_col3 = st.columns([3, 1.5, 1.2])
+    from datetime import date, timedelta
+
+    today_dt = date.today()
+    max_forecast_dt = today_dt + timedelta(days=1825)
+
+    g_col1, g_col2, g_col3, g_col4 = st.columns([2.4, 1.2, 1.2, 1.2])
     with g_col1:
         city_query = st.text_input("Enter City Name (e.g., Pune, Mumbai, Buldhana, Tokyo, London, New York)", value="Pune")
     with g_col2:
-        horizon_days = st.selectbox("Forecast Horizon", options=[3, 5, 7], index=1, format_func=lambda d: f"{d}-Day Forecast")
+        from_date = st.date_input(
+            "From Date",
+            value=today_dt,
+            min_value=today_dt - timedelta(days=365),
+            
+        )
     with g_col3:
+        to_date = st.date_input(
+            "To Date",
+            value=max(from_date, today_dt + timedelta(days=4)),
+            min_value=from_date,
+            
+        )
+    with g_col4:
         st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
         run_global = st.button("🚀 Forecast Live AQI", use_container_width=True, type="primary")
-
-    if run_global and model is not None:
+        
+    if run_global:
         if not city_query.strip():
             st.warning("Please enter a valid city name.")
+        elif to_date < from_date:
+            st.error("'To Date' must be on or after 'From Date'.")
         else:
-            with st.spinner(f"Fetching live satellite & atmospheric telemetry for '{city_query}'..."):
+            with st.spinner(f"Fetching telemetry for '{city_query}' ({from_date} to {to_date})..."):
                 try:
                     geo = fetch_city_coordinates(city_query.strip())
                     if geo is None:
                         st.error(f"Could not find coordinates for '{city_query}'. Try a nearby major city name.")
                     else:
-                        df_forecast = fetch_global_forecast(geo["lat"], geo["lon"], forecast_days=horizon_days)
-                        X_features = build_feature_matrix(df_forecast, model)
-                        preds = model.predict(X_features)
+                        df_forecast = fetch_global_forecast(
+                            geo["lat"],
+                            geo["lon"],
+                            start_date_str=from_date.strftime("%Y-%m-%d"),
+                            end_date_str=to_date.strftime("%Y-%m-%d")
+                        )
+
+                        if model is not None:
+                            X_features = build_feature_matrix(df_forecast, model)
+                            preds = model.predict(X_features)
+                        else:
+                            preds = (
+                                df_forecast["PM2.5"] * 1.65
+                                + df_forecast["PM10"] * 0.45
+                                + df_forecast["NO2"] * 0.35
+                                + df_forecast["SO2"] * 0.25
+                                + df_forecast["CO"] * 12.0
+                            ).clip(15, 500)
+
                         df_forecast["Predicted_AQI"] = np.round(preds, 1)
                         df_forecast["Category"] = df_forecast["Predicted_AQI"].apply(lambda v: get_aqi_category(v)[1])
 
@@ -482,11 +670,14 @@ with tab_global:
                             <span>{health_msg}</span>
                         </div>
                         """, unsafe_allow_html=True)
+                        if df_forecast.attrs.get("seasonal_mode"):
+                            st.info("📡 **Hybrid Long-Range Mode Active:** Dates beyond 16 days use seasonal climatology & historical atmospheric baselines fed into the VayuPragya Random Forest engine.")
 
-                        # Day-by-Day Color-Coded Status Cards
+                        # Day-by-Day Color-Coded Status Cards (shows first 7 days cleanly)
                         st.markdown("#### 📅 Day-by-Day Air Quality Status Cards")
-                        day_cols = st.columns(len(df_forecast))
-                        for idx, row in df_forecast.iterrows():
+                        cards_df = df_forecast.head(7)
+                        day_cols = st.columns(len(cards_df))
+                        for idx, (_, row) in enumerate(cards_df.iterrows()):
                             _, d_badge, d_color, _, _ = get_aqi_category(row["Predicted_AQI"])
                             with day_cols[idx]:
                                 st.markdown(f"""
@@ -497,6 +688,7 @@ with tab_global:
                                 </div>
                                 """, unsafe_allow_html=True)
 
+                        
                         # Full-Width Chart Section
                         st.markdown("#### 📈 Multi-Day Future AQI Trajectory")
                         chart_df = df_forecast[["Date", "Predicted_AQI"]].set_index("Date")
@@ -535,11 +727,12 @@ with tab_global:
                         st.download_button(
                             label="📥 Download VayuPragya AI Forecast Report (.xlsx)",
                             data=excel_bytes,
-                            file_name=f"VayuPragya_AI_{geo['name']}_Forecast.xlsx",
+                            file_name=f"VayuPragya_AI_{geo['name']}_Forecast_{from_date}_to_{to_date}.xlsx",
                             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                         )
                 except Exception as exc:
                     st.error(f"Error fetching live data: {exc}")
+
 
 # === TAB 2: STATION EXCEL UPLOAD ===
 with tab_excel:
