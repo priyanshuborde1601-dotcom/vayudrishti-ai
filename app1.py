@@ -263,7 +263,7 @@ def fetch_global_forecast(lat, lon, start_date_str, end_date_str):
         aq_frames = []
         aq_live_end = min(live_end, max_live_aq_dt)
         if live_start <= aq_live_end:
-            aq_url = "https://open-meteo.com" + "/v1/air-quality"
+            aq_url = "https://" + "air-quality-api." + "https://open-meteo.com"
             aq_params = {
                 "latitude": lat,
                 "longitude": lon,
@@ -280,7 +280,7 @@ def fetch_global_forecast(lat, lon, start_date_str, end_date_str):
         if aq_ext_start <= live_end:
             ref_end = today_dt - timedelta(days=1)
             ref_start = ref_end - timedelta(days=8)
-            aq_ref_url = "https://open-meteo.com" + "/v1/air-quality"
+            aq_ref_url = "https://" + "air-quality-api." + "https://open-meteo.com"
             aq_ref_params = {
                 "latitude": lat,
                 "longitude": lon,
@@ -329,7 +329,7 @@ def fetch_global_forecast(lat, lon, start_date_str, end_date_str):
         min_hist = min(hist_dates).strftime("%Y-%m-%d")
         max_hist = max(hist_dates).strftime("%Y-%m-%d")
 
-        aq_hist_url = "https://open-meteo.com" + "/v1/air-quality"
+        aq_hist_url = "https://" + "air-quality-api." + "https://open-meteo.com"
         aq_hist_params = {
             "latitude": lat,
             "longitude": lon,
@@ -338,7 +338,7 @@ def fetch_global_forecast(lat, lon, start_date_str, end_date_str):
             "end_date": max_hist,
             "timezone": "auto"
         }
-        wx_hist_url = "https://open-meteo.com" + "/v1/archive"
+        wx_hist_url = "https://" + "archive-api." + "https://open-meteo.com"
         wx_hist_params = {
             "latitude": lat,
             "longitude": lon,
