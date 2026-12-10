@@ -236,25 +236,17 @@ def fetch_global_forecast(lat, lon, start_date_str, end_date_str):
     start_dt = datetime.strptime(start_date_str, "%Y-%m-%d").date()
     end_dt = datetime.strptime(end_date_str, "%Y-%m-%d").date()
     today_dt = date.today()
-    max_live_dt = today_dt + timedelta(days=15)
+    max_live_wx_dt = today_dt + timedelta(days=15)   # 16-day high-accuracy weather horizon
+    max_live_aq_dt = today_dt + timedelta(days=6)    # 7-day CAMS air-quality horizon
 
     all_daily_frames = []
     used_seasonal_projection = False
 
-    # 1. Live satellite forecast for dates within 16 days
+    # 1. Highest-accuracy live model window (Days 1 to 16)
     live_start = start_dt
-    live_end = min(end_dt, max_live_dt)
+    live_end = min(end_dt, max_live_wx_dt)
     if live_start <= live_end:
-        aq_url = "https://open-meteo.com"
-        aq_params = {
-            "latitude": lat,
-            "longitude": lon,
-            "hourly": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone",
-            "start_date": live_start.strftime("%Y-%m-%d"),
-            "end_date": live_end.strftime("%Y-%m-%d"),
-            "timezone": "auto"
-        }
-        wx_url = "https://open-meteo.com"
+        wx_url = "https://api.open-meteo.com/v1/forecast"
         wx_params = {
             "latitude": lat,
             "longitude": lon,
@@ -263,23 +255,60 @@ def fetch_global_forecast(lat, lon, start_date_str, end_date_str):
             "end_date": live_end.strftime("%Y-%m-%d"),
             "timezone": "auto"
         }
-
-        aq_resp = requests.get(aq_url, params=aq_params, timeout=15)
-        aq_resp.raise_for_status()
         wx_resp = requests.get(wx_url, params=wx_params, timeout=15)
         wx_resp.raise_for_status()
+        df_wx = pd.DataFrame(wx_resp.json()["hourly"])
 
-        df = pd.merge(
-            pd.DataFrame(aq_resp.json()["hourly"]),
-            pd.DataFrame(wx_resp.json()["hourly"]),
-            on="time",
-            how="inner"
-        )
+        # Live CAMS air quality for Days 1-7; recent 7-day pollutant baseline for Days 8-16
+        aq_frames = []
+        aq_live_end = min(live_end, max_live_aq_dt)
+        if live_start <= aq_live_end:
+            aq_url = "https://open-meteo.com" + "/v1/air-quality"
+            aq_params = {
+                "latitude": lat,
+                "longitude": lon,
+                "hourly": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone",
+                "start_date": live_start.strftime("%Y-%m-%d"),
+                "end_date": aq_live_end.strftime("%Y-%m-%d"),
+                "timezone": "auto"
+            }
+            aq_resp = requests.get(aq_url, params=aq_params, timeout=15)
+            aq_resp.raise_for_status()
+            aq_frames.append(pd.DataFrame(aq_resp.json()["hourly"]))
+
+        aq_ext_start = max(live_start, max_live_aq_dt + timedelta(days=1))
+        if aq_ext_start <= live_end:
+            ref_end = today_dt - timedelta(days=1)
+            ref_start = ref_end - timedelta(days=8)
+            aq_ref_url = "https://open-meteo.com" + "/v1/air-quality"
+            aq_ref_params = {
+                "latitude": lat,
+                "longitude": lon,
+                "hourly": "pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone",
+                "start_date": ref_start.strftime("%Y-%m-%d"),
+                "end_date": ref_end.strftime("%Y-%m-%d"),
+                "timezone": "auto"
+            }
+            aq_ref_resp = requests.get(aq_ref_url, params=aq_ref_params, timeout=15)
+            aq_ref_resp.raise_for_status()
+            df_aq_ref = pd.DataFrame(aq_ref_resp.json()["hourly"])
+            df_aq_ref["Hour"] = pd.to_datetime(df_aq_ref["time"]).dt.hour
+            hourly_profile = df_aq_ref.groupby("Hour", as_index=False).mean(numeric_only=True)
+
+            ext_times = pd.date_range(
+                f"{aq_ext_start} 00:00", f"{live_end} 23:00", freq="h"
+            )
+            df_aq_ext = pd.DataFrame({"time": ext_times.strftime("%Y-%m-%dT%H:%M"), "Hour": ext_times.hour})
+            df_aq_ext = df_aq_ext.merge(hourly_profile, on="Hour", how="left").drop(columns=["Hour"])
+            aq_frames.append(df_aq_ext)
+
+        df_aq = pd.concat(aq_frames, ignore_index=True)
+        df = pd.merge(df_aq, df_wx, on="time", how="inner")
         df["Date"] = pd.to_datetime(df["time"]).dt.date
         all_daily_frames.append(df)
 
-    # 2. Seasonal archive baseline for dates beyond 16 days (months/years ahead)
-    proj_start = max(start_dt, max_live_dt + timedelta(days=1))
+    # 2. Unlimited seasonal reanalysis projection (Day 17+ / any future year)
+    proj_start = max(start_dt, max_live_wx_dt + timedelta(days=1))
     if proj_start <= end_dt:
         used_seasonal_projection = True
         future_dates = pd.date_range(proj_start, end_dt, freq="D").date
@@ -300,7 +329,7 @@ def fetch_global_forecast(lat, lon, start_date_str, end_date_str):
         min_hist = min(hist_dates).strftime("%Y-%m-%d")
         max_hist = max(hist_dates).strftime("%Y-%m-%d")
 
-        aq_hist_url = "https://open-meteo.com"
+        aq_hist_url = "https://open-meteo.com" + "/v1/air-quality"
         aq_hist_params = {
             "latitude": lat,
             "longitude": lon,
@@ -309,7 +338,7 @@ def fetch_global_forecast(lat, lon, start_date_str, end_date_str):
             "end_date": max_hist,
             "timezone": "auto"
         }
-        wx_hist_url = "https://open-meteo.com"
+        wx_hist_url = "https://open-meteo.com" + "/v1/archive"
         wx_hist_params = {
             "latitude": lat,
             "longitude": lon,
@@ -543,14 +572,14 @@ with tab_global:
             "From Date",
             value=today_dt,
             min_value=today_dt - timedelta(days=365),
-            max_value=max_forecast_dt
+            
         )
     with g_col3:
         to_date = st.date_input(
             "To Date",
-            value=today_dt + timedelta(days=4),
+            value=max(from_date, today_dt + timedelta(days=4)),
             min_value=from_date,
-            max_value=max_forecast_dt
+            
         )
     with g_col4:
         st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
