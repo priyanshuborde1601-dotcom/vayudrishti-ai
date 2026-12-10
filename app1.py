@@ -542,6 +542,38 @@ with col_c3:
     </div>
     """, unsafe_allow_html=True)
 
+# Restore Sidebar CPCB Legend & Team Credits
+with st.sidebar:
+    st.markdown("---")
+    st.markdown("### 📊 CPCB Standard AQI Scale")
+    st.markdown("""
+    - **0 – 50:** 🟢 Good
+    - **51 – 100:** 🟡 Satisfactory
+    - **101 – 200:** 🟠 Moderate
+    - **201 – 300:** 🔴 Poor
+    - **301 – 400:** 🟣 Very Poor
+    - **401+:** 🟤 Severe (Dangerous)
+    """)
+    st.markdown("---")
+    st.markdown("### 🏆 Invented & Developed By")
+    st.markdown("""
+    - **Priyanshu Sanjay Borde** *(Lead Developer & ML/DL Architect)*
+    - **Tanvi S Wadhekar** *(Data Engineering & Validation)*
+    - **Vaishnavi N Bhagat** *(Environmental Modeling & Analytics)*
+    - **Tanmay R Ravate** *(System Integration & Testing)*
+    """)
+
+# Restore Green Thought of the Moment Bar
+GREEN_THOUGHTS = [
+    "Planting native green buffers along highways reduces roadside particulate pollution by up to 40%.",
+    "One mature Banyan or Peepal tree absorbs ~22 kg of CO₂ annually and cools urban heat islands.",
+    "Switching just two daily commutes a week to public transit or carpooling cuts urban NO₂ emissions.",
+    "Tracking hyper-local AQI helps sensitive groups plan outdoor activity during cleaner morning hours."
+]
+st.markdown(
+    f'<div class="quote-box">🌿 <strong>Green Thought of the Moment:</strong> "{random.choice(GREEN_THOUGHTS)}"</div>',
+    unsafe_allow_html=True
+)
 
 
 # ---------------------------------------------------------
