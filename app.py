@@ -794,13 +794,13 @@ with tab_global:
                             <span>{health_msg}</span>
                         </div>
                         """, unsafe_allow_html=True)
-                m_stage, m_color, m_bg, m_action = get_municipal_action(today_aqi, today_row["Primary_Pollutant"])
-                st.markdown(f"""
-                <div style="background:{m_bg}; border-left:6px solid {m_color}; padding:0.9rem 1.2rem; border-radius:10px; margin-bottom:1rem; color:#1e293b;">
-                    <strong style="color:{m_color}; font-size:1.02rem;">🏛️ Municipal Action Protocol: {m_stage}</strong><br/>
-                    <span>{m_action}</span>
-                </div>
-                """, unsafe_allow_html=True)
+                        m_stage, m_color, m_bg, m_action = get_municipal_action(today_aqi, today_row["Primary_Pollutant"])
+                        st.markdown(f"""
+                        <div style="background:{m_bg}; border-left:6px solid {m_color}; padding:0.9rem 1.2rem; border-radius:10px; margin-bottom:1rem; color:#1e293b;">
+                            <strong style="color:{m_color}; font-size:1.02rem;">🏛️ Municipal Action Protocol: {m_stage}</strong><br/>
+                            <span>{m_action}</span>
+                        </div>
+                        """, unsafe_allow_html=True)
                         if df_forecast.attrs.get("seasonal_mode"):
                             st.info("📡 **Hybrid Long-Range Mode Active:** Dates beyond 16 days use seasonal climatology & historical atmospheric baselines fed into the VayuPragya Random Forest engine.")
 
