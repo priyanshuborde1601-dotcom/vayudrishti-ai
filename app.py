@@ -746,12 +746,16 @@ with tab_global:
                         df_forecast["Predicted_AQI"] = np.round(preds, 1)
                         df_forecast["Category"] = df_forecast["Predicted_AQI"].apply(lambda v: get_aqi_category(v)[1])
                         df_forecast, fc_mae_stats = run_three_system_verification(df_forecast, ml_col="Predicted_AQI")
+                        df_forecast["Predicted_AQI"] = np.round(preds, 1)
+                        df_forecast["Category"] = df_forecast["Predicted_AQI"].apply(lambda v: get_aqi_category(v)[1])
+                        df_forecast, fc_mae_stats = run_three_system_verification(df_forecast, ml_col="Predicted_AQI")
+                        df_forecast["Category"] = df_forecast["Verified_Badge"]
 
                         location_label = ", ".join([p for p in [geo["name"], geo["admin1"], geo["country"]] if p])
                         st.success(f"📍 **Target Location:** {location_label} (Lat: `{geo['lat']:.4f}`, Lon: `{geo['lon']:.4f}`)")
 
                         today_row = df_forecast.iloc[0]
-                        today_aqi = today_row["Predicted_AQI"]
+                        today_aqi = today_row["Verified_AQI"]
                         cat_name, cat_badge, cat_color, cat_bg, health_msg = get_aqi_category(today_aqi)
 
                         m1, m2, m3, m4 = st.columns(4)
@@ -879,14 +883,14 @@ with tab_excel:
             else:
                 st.line_chart(df_up[["Verified_AQI", "CPCB_India_AQI", "US_EPA_AQI", "Predicted_AQI"]])
 
-            avg_aqi = df_up["Predicted_AQI"].mean()
-            max_aqi = df_up["Predicted_AQI"].max()
+            avg_aqi = df_up["Verified_AQI"].mean()
+            max_aqi = df_up["Verified_AQI"].max()
             cat_name, cat_badge, cat_color, cat_bg, health_msg = get_aqi_category(avg_aqi)
 
             s1, s2, s3 = st.columns(3)
             s1.metric("Records Processed", len(df_up))
-            s2.metric("Mean Predicted AQI", f"{avg_aqi:.1f}", cat_badge)
-            s3.metric("Peak Predicted AQI", f"{max_aqi:.1f}")
+            s2.metric("Mean Verified AQI", f"{avg_aqi:.1f}", cat_badge)
+            s3.metric("Peak Verified AQI", f"{max_aqi:.1f}")
 
             st.markdown(f"""
             <div style="background:{cat_bg}; border-left:6px solid {cat_color}; padding:1rem 1.2rem; border-radius:10px; margin:1rem 0; color:#1e293b;">
