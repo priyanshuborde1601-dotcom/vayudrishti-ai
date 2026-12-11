@@ -791,6 +791,9 @@ with tab_excel:
             )
         except Exception as exc:
             st.error(f"Failed to process uploaded Excel file: {exc}")
+    else:
+        if uploaded_file is not None and model is None:
+            st.error("File was uploaded, but the ML model failed to load (model is None)!")
 
 # === TAB 3: INVENTORS & RESEARCH TEAM ===
 with tab_team:
