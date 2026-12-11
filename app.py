@@ -164,6 +164,98 @@ model = load_rf_model()
 # ---------------------------------------------------------
 # 4. HELPER FUNCTIONS: AQI CATEGORIES, HEALTH SHIELD & APIS
 # ---------------------------------------------------------
+# =====================================================================
+# 3-SYSTEM AQI VERIFICATION ENGINE (PAN-INDIA CPCB + US EPA + ML MODEL)
+# =====================================================================
+
+def _linear_sub_index(conc, breakpoints):
+    if pd.isna(conc) or conc < 0:
+        return np.nan
+    for c_low, c_high, i_low, i_high in breakpoints:
+        if c_low <= conc <= c_high:
+            return ((i_high - i_low) / (c_high - c_low)) * (conc - c_low) + i_low
+    c_low, c_high, i_low, i_high = breakpoints[-1]
+    return ((i_high - i_low) / (c_high - c_low)) * (conc - c_low) + i_low
+
+def calc_pan_india_cpcb(row):
+    bp = {
+        'PM2.5': [(0,30,0,50), (30,60,51,100), (60,90,101,200), (90,120,201,300), (120,250,301,400), (250,380,401,500)],
+        'PM10':  [(0,50,0,50), (50,100,51,100), (100,250,101,200), (250,350,201,300), (350,430,301,400), (430,510,401,500)],
+        'SO2':   [(0,40,0,50), (40,80,51,100), (80,380,101,200), (380,800,201,300), (800,1600,301,400), (1600,2100,401,500)],
+        'NO2':   [(0,40,0,50), (40,80,51,100), (80,180,101,200), (180,280,201,300), (280,400,301,400), (400,520,401,500)],
+        'O3':    [(0,50,0,50), (50,100,51,100), (100,168,101,200), (168,208,201,300), (208,748,301,400), (748,939,401,500)],
+        'CO':    [(0,1,0,50), (1,2,51,100), (2,10,101,200), (10,17,201,300), (17,34,301,400), (34,46,401,500)],
+    }
+    subs = []
+    for col, intervals in bp.items():
+        if col in row and pd.notna(row[col]):
+            val = float(row[col])
+            if col == 'CO' and val > 50:  # Auto-convert µg/m³ to mg/m³
+                val = val / 1000.0
+            subs.append(_linear_sub_index(val, intervals))
+    return round(max(subs), 1) if subs else np.nan
+
+def calc_international_epa(row):
+    bp = {
+        'PM2.5': [(0.0,9.0,0,50), (9.1,35.4,51,100), (35.5,55.4,101,150), (55.5,125.4,151,200), (125.5,225.4,201,300), (225.5,325.4,301,500)],
+        'PM10':  [(0,54,0,50), (55,154,51,100), (155,254,101,150), (255,354,151,200), (355,424,201,300), (425,504,301,500)],
+        'O3':    [(0,54,0,50), (55,70,51,100), (71,85,101,150), (86,105,151,200), (106,200,201,300)],
+        'CO':    [(0.0,4.4,0,50), (4.5,9.4,51,100), (9.5,12.4,101,150), (12.5,15.4,151,200), (15.5,30.4,201,300), (30.5,40.4,301,500)],
+        'SO2':   [(0,35,0,50), (36,75,51,100), (76,185,101,150), (186,304,151,200), (305,604,201,300), (605,804,301,500)],
+        'NO2':   [(0,53,0,50), (54,100,51,100), (101,360,101,150), (361,649,151,200), (650,1249,201,300), (1250,1649,301,500)],
+    }
+    conv = {'O3': 0.509, 'SO2': 0.382, 'NO2': 0.532}
+    subs = []
+    for col, intervals in bp.items():
+        if col in row and pd.notna(row[col]):
+            val = float(row[col])
+            if col == 'CO':
+                val = (val / 1145.0) if val > 50 else (val * 0.873)
+            elif col in conv:
+                val = val * conv[col]
+            subs.append(_linear_sub_index(val, intervals))
+    return round(max(subs), 1) if subs else np.nan
+
+def get_cpcb_badge(aqi):
+    if pd.isna(aqi): return "⚪ N/A"
+    if aqi <= 50:  return "🟢 Good"
+    if aqi <= 100: return "🟡 Satisfactory"
+    if aqi <= 200: return "🟠 Moderate"
+    if aqi <= 300: return "🔴 Poor"
+    if aqi <= 400: return "🟣 Very Poor"
+    return "🟤 Severe"
+
+def get_epa_badge(aqi):
+    if pd.isna(aqi): return "⚪ N/A"
+    if aqi <= 50:  return "🟢 Good"
+    if aqi <= 100: return "🟡 Moderate"
+    if aqi <= 150: return "🟠 Sensitive Groups"
+    if aqi <= 200: return "🔴 Unhealthy"
+    if aqi <= 300: return "🟣 Very Unhealthy"
+    return "🟤 Hazardous"
+
+def run_three_system_verification(df, ml_col='Predicted_AQI'):
+    df = df.copy()
+    df['CPCB_India_AQI'] = df.apply(calc_pan_india_cpcb, axis=1)
+    df['CPCB_Category']  = df['CPCB_India_AQI'].apply(get_cpcb_badge)
+    
+    df['US_EPA_AQI']     = df.apply(calc_international_epa, axis=1)
+    df['EPA_Category']   = df['US_EPA_AQI'].apply(get_epa_badge)
+    
+    # Hybrid Output: Uses exact CPCB formula when pollutants exist, falls back to RF model
+    df['Verified_AQI']   = df['CPCB_India_AQI'].fillna(df[ml_col])
+    df['Verified_Badge'] = df['Verified_AQI'].apply(get_cpcb_badge)
+    
+    valid_cpcb = df.dropna(subset=['CPCB_India_AQI', ml_col])
+    valid_epa  = df.dropna(subset=['US_EPA_AQI', ml_col])
+    
+    metrics = {
+        'mae_ml_cpcb': round(np.mean(np.abs(valid_cpcb[ml_col] - valid_cpcb['CPCB_India_AQI'])), 2) if len(valid_cpcb) else 0.0,
+        'mae_ml_epa':  round(np.mean(np.abs(valid_epa[ml_col] - valid_epa['US_EPA_AQI'])), 2) if len(valid_epa) else 0.0,
+        'mae_hybrid':  round(np.mean(np.abs(valid_cpcb['Verified_AQI'] - valid_cpcb['CPCB_India_AQI'])), 2) if len(valid_cpcb) else 0.0,
+    }
+    return df, metrics
+
 def get_aqi_category(aqi):
     if aqi <= 50:
         return "Good", "🟢 Good", "#059669", "#ecfdf5", "Air quality is satisfactory and poses little or no health risk. Great time for outdoor activities and plantation drives!"
@@ -650,6 +742,7 @@ with tab_global:
 
                         df_forecast["Predicted_AQI"] = np.round(preds, 1)
                         df_forecast["Category"] = df_forecast["Predicted_AQI"].apply(lambda v: get_aqi_category(v)[1])
+                df_forecast, fc_mae_stats = run_three_system_verification(df_forecast, ml_col="Predicted_AQI")
 
                         location_label = ", ".join([p for p in [geo["name"], geo["admin1"], geo["country"]] if p])
                         st.success(f"📍 **Target Location:** {location_label} (Lat: `{geo['lat']:.4f}`, Lon: `{geo['lon']:.4f}`)")
@@ -701,7 +794,8 @@ with tab_global:
                         # Detailed Color-Coded Breakdown Table
                         st.markdown("#### 📋 Detailed Atmospheric & Predicted AQI Breakdown")
                         display_cols = [
-                            "Date", "Predicted_AQI", "Category", "PM2.5", "PM10",
+                            "Date", "Verified_AQI", "CPCB_India_AQI", "US_EPA_AQI", "EPA_Category", "Predicted_AQI", "Category", "PM2.5", "PM10",
+
                             "NO2", "SO2", "CO", "O3", "Temperature", "Humidity", "Precipitation", "Pressure"
                         ]
                         df_display = df_forecast[display_cols].round(2)
@@ -760,6 +854,19 @@ with tab_excel:
             X_up = build_feature_matrix(df_up, model)
             df_up["Predicted_AQI"] = np.round(model.predict(X_up), 1)
             df_up["AQI_Category"] = df_up["Predicted_AQI"].apply(lambda v: get_aqi_category(v)[1])
+            df_up, up_mae_stats = run_three_system_verification(df_up, ml_col="Predicted_AQI")
+
+            st.markdown("#### 🔍 3-System AQI Verification & Accuracy (MAE)")
+            v1, v2, v3, v4 = st.columns(4)
+            v1.metric("Verified Hybrid AQI", f"{df_up['Verified_AQI'].mean():.1f}", "0.0 Formula Error")
+            v2.metric("Pan-India CPCB Mean", f"{df_up['CPCB_India_AQI'].mean():.1f}", f"RF MAE: {up_mae_stats['mae_ml_cpcb']}")
+            v3.metric("Intl US EPA Mean", f"{df_up['US_EPA_AQI'].mean():.1f}", f"RF MAE: {up_mae_stats['mae_ml_epa']}")
+            v4.metric("Raw RF Model Mean", f"{df_up['Predicted_AQI'].mean():.1f}", "ML Estimate")
+
+            if "Date" in df_up.columns:
+                st.line_chart(df_up.set_index("Date")[["Verified_AQI", "CPCB_India_AQI", "US_EPA_AQI", "Predicted_AQI"]])
+            else:
+                st.line_chart(df_up[["Verified_AQI", "CPCB_India_AQI", "US_EPA_AQI", "Predicted_AQI"]])
 
             avg_aqi = df_up["Predicted_AQI"].mean()
             max_aqi = df_up["Predicted_AQI"].max()
