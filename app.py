@@ -742,7 +742,7 @@ with tab_global:
 
                         df_forecast["Predicted_AQI"] = np.round(preds, 1)
                         df_forecast["Category"] = df_forecast["Predicted_AQI"].apply(lambda v: get_aqi_category(v)[1])
-                df_forecast, fc_mae_stats = run_three_system_verification(df_forecast, ml_col="Predicted_AQI")
+                        df_forecast, fc_mae_stats = run_three_system_verification(df_forecast, ml_col="Predicted_AQI")
 
                         location_label = ", ".join([p for p in [geo["name"], geo["admin1"], geo["country"]] if p])
                         st.success(f"📍 **Target Location:** {location_label} (Lat: `{geo['lat']:.4f}`, Lon: `{geo['lon']:.4f}`)")
