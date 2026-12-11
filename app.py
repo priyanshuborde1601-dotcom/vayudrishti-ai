@@ -156,10 +156,8 @@ def load_rf_model():
     try:
         return joblib.load("CPCB_Pune_RF_AQI_Model.pkl")
     except Exception as e:
-        
         return None
 
-model = load_rf_model()
 
 # ---------------------------------------------------------
 # 4. HELPER FUNCTIONS: AQI CATEGORIES, HEALTH SHIELD & APIS
