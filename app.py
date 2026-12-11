@@ -245,7 +245,10 @@ def run_three_system_verification(df, ml_col='Predicted_AQI'):
     # Hybrid Output: Uses exact CPCB formula when pollutants exist, falls back to RF model
     df['Verified_AQI']   = df['CPCB_India_AQI'].fillna(df[ml_col])
     df['Verified_Badge'] = df['Verified_AQI'].apply(get_cpcb_badge)
-    
+    df['Verified_AQI']   = df['CPCB_India_AQI'].fillna(df[ml_col])
+    df['Verified_Badge'] = df['Verified_AQI'].apply(get_cpcb_badge)
+    df['RF_Error']       = (df[ml_col] - df['Verified_AQI']).round(1)
+
     valid_cpcb = df.dropna(subset=['CPCB_India_AQI', ml_col])
     valid_epa  = df.dropna(subset=['US_EPA_AQI', ml_col])
     
@@ -771,12 +774,12 @@ with tab_global:
                         cards_df = df_forecast.head(7)
                         day_cols = st.columns(len(cards_df))
                         for idx, (_, row) in enumerate(cards_df.iterrows()):
-                            _, d_badge, d_color, _, _ = get_aqi_category(row["Predicted_AQI"])
+                            _, d_badge, d_color, _, _ = get_aqi_category(row["Verified_AQI"])
                             with day_cols[idx]:
                                 st.markdown(f"""
                                 <div class="day-card" style="background:{d_color};">
                                     <div style="font-size:0.8rem; opacity:0.9;">{row['Date']}</div>
-                                    <div style="font-size:1.45rem; font-weight:800; margin:0.15rem 0;">{row['Predicted_AQI']:.1f}</div>
+                                    <div style="font-size:1.45rem; font-weight:800; margin:0.15rem 0;">{row['Verified_AQI']:.1f}</div>
                                     <div style="font-size:0.85rem; font-weight:700;">{d_badge}</div>
                                 </div>
                                 """, unsafe_allow_html=True)
@@ -784,7 +787,7 @@ with tab_global:
                         
                         # Full-Width Chart Section
                         st.markdown("#### 📈 Multi-Day Future AQI Trajectory")
-                        chart_df = df_forecast[["Date", "Predicted_AQI"]].set_index("Date")
+                        chart_df = df_forecast[["Date", "Verified_AQI", "CPCB_India_AQI", "US_EPA_AQI", "Predicted_AQI"]].set_index("Date")
                         st.line_chart(chart_df, height=320)
 
                         # Full-Width Large Monitoring Map
@@ -794,13 +797,18 @@ with tab_global:
                         # Detailed Color-Coded Breakdown Table
                         st.markdown("#### 📋 Detailed Atmospheric & Predicted AQI Breakdown")
                         display_cols = [
-                            "Date", "Verified_AQI", "CPCB_India_AQI", "US_EPA_AQI", "EPA_Category", "Predicted_AQI", "Category", "PM2.5", "PM10",
+                        "Date", "Verified_AQI", "Category", "CPCB_India_AQI", "US_EPA_AQI", "EPA_Category", "Predicted_AQI", "RF_Error", "PM2.5", "PM10",
+                        
+                        "NO2", "SO2", "CO", "O3", "Temperature", "Humidity", "Precipitation", "Pressure"
 
-                            "NO2", "SO2", "CO", "O3", "Temperature", "Humidity", "Precipitation", "Pressure"
                         ]
                         df_display = df_forecast[display_cols].round(2)
                         styled_df = df_display.style.map(style_category_cell, subset=["Category"]).format({
+                            "Verified_AQI": "{:.1f}",
+                            "CPCB_India_AQI": "{:.1f}",
+                            "US_EPA_AQI": "{:.1f}",
                             "Predicted_AQI": "{:.1f}",
+                            "RF_Error": "{:+.1f}",
                             "PM2.5": "{:.2f}",
                             "PM10": "{:.2f}",
                             "NO2": "{:.2f}",
@@ -855,6 +863,9 @@ with tab_excel:
             df_up["Predicted_AQI"] = np.round(model.predict(X_up), 1)
             df_up["AQI_Category"] = df_up["Predicted_AQI"].apply(lambda v: get_aqi_category(v)[1])
             df_up, up_mae_stats = run_three_system_verification(df_up, ml_col="Predicted_AQI")
+            df_up, up_mae_stats = run_three_system_verification(df_up, ml_col="Predicted_AQI")
+            df_up["AQI_Category"] = df_up["Verified_Badge"]
+
 
             st.markdown("#### 🔍 3-System AQI Verification & Accuracy (MAE)")
             v1, v2, v3, v4 = st.columns(4)
