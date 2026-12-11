@@ -186,14 +186,19 @@ def calc_pan_india_cpcb(row):
         'O3':    [(0,50,0,50), (50,100,51,100), (100,168,101,200), (168,208,201,300), (208,748,301,400), (748,939,401,500)],
         'CO':    [(0,1,0,50), (1,2,51,100), (2,10,101,200), (10,17,201,300), (17,34,301,400), (34,46,401,500)],
     }
-    subs = []
+    subs = {}
     for col, intervals in bp.items():
         if col in row and pd.notna(row[col]):
             val = float(row[col])
             if col == 'CO' and val > 50:  # Auto-convert µg/m³ to mg/m³
                 val = val / 1000.0
-            subs.append(_linear_sub_index(val, intervals))
-    return round(max(subs), 1) if subs else np.nan
+            si = _linear_sub_index(val, intervals)
+            if pd.notna(si):
+                subs[col] = si
+    if not subs:
+        return np.nan, "AI Weather Model"
+    dominant = max(subs, key=subs.get)
+    return round(subs[dominant], 1), dominant
 
 def calc_international_epa(row):
     bp = {
@@ -232,19 +237,38 @@ def get_epa_badge(aqi):
     if aqi <= 150: return "🟠 Sensitive Groups"
     if aqi <= 200: return "🔴 Unhealthy"
     if aqi <= 300: return "🟣 Very Unhealthy"
-    return "🟤 Hazardous"
+        return "🟤 Hazardous"
+
+def get_municipal_action(aqi, primary_pollutant="PM2.5"):
+    source_hint = {
+        "PM10": "road dust, construction sites & unpaved shoulders",
+        "PM2.5": "vehicular exhaust, waste burning & industrial emissions",
+        "NO2": "heavy diesel traffic & commercial corridors",
+        "SO2": "industrial boilers & fuel combustion",
+        "O3": "peak afternoon sunlight & vehicular VOCs",
+        "CO": "traffic congestion & incomplete combustion"
+    }.get(primary_pollutant, "mixed urban sources")
+
+    if pd.isna(aqi) or aqi <= 100:
+        return "🟢 Routine Monitoring", "#16a34a", "#f0fdf4", "Air quality is within CPCB safe limits. Maintain standard ward sweeping and sensor calibration."
+    elif aqi <= 200:
+        return "🟠 Stage I — Preventive Dust & Traffic Control", "#d97706", "#fffbeb", f"Primary driver: {primary_pollutant} ({source_hint}). Deploy anti-smog water sprinkling on arterial roads and enforce construction dust nets."
+    elif aqi <= 300:
+        return "🔴 Stage II — Active GRAP Enforcement", "#dc2626", "#fef2f2", f"Primary driver: {primary_pollutant} ({source_hint}). Increase mechanized road sweeping, restrict open biomass burning, and issue school/hospital advisories."
+    else:
+        return "🟣 Stage III/IV — Emergency Civic Response", "#7e22ce", "#faf5ff", f"Critical {primary_pollutant} surge ({source_hint}). Halt non-essential demolition/earthwork, divert heavy diesel trucks, and activate public health alerts."
 
 def run_three_system_verification(df, ml_col='Predicted_AQI'):
     df = df.copy()
-    df['CPCB_India_AQI'] = df.apply(calc_pan_india_cpcb, axis=1)
-    df['CPCB_Category']  = df['CPCB_India_AQI'].apply(get_cpcb_badge)
-    
+    cpcb_res = df.apply(calc_pan_india_cpcb, axis=1)
+    df['CPCB_India_AQI']    = [r[0] for r in cpcb_res]
+    df['Primary_Pollutant'] = [r[1] for r in cpcb_res]
+    df['CPCB_Category']     = df['CPCB_India_AQI'].apply(get_cpcb_badge)
+
     df['US_EPA_AQI']     = df.apply(calc_international_epa, axis=1)
     df['EPA_Category']   = df['US_EPA_AQI'].apply(get_epa_badge)
-    
+
     # Hybrid Output: Uses exact CPCB formula when pollutants exist, falls back to RF model
-    df['Verified_AQI']   = df['CPCB_India_AQI'].fillna(df[ml_col])
-    df['Verified_Badge'] = df['Verified_AQI'].apply(get_cpcb_badge)
     df['Verified_AQI']   = df['CPCB_India_AQI'].fillna(df[ml_col])
     df['Verified_Badge'] = df['Verified_AQI'].apply(get_cpcb_badge)
     df['RF_Error']       = (df[ml_col] - df['Verified_AQI']).round(1)
@@ -770,6 +794,13 @@ with tab_global:
                             <span>{health_msg}</span>
                         </div>
                         """, unsafe_allow_html=True)
+                m_stage, m_color, m_bg, m_action = get_municipal_action(today_aqi, today_row["Primary_Pollutant"])
+                st.markdown(f"""
+                <div style="background:{m_bg}; border-left:6px solid {m_color}; padding:0.9rem 1.2rem; border-radius:10px; margin-bottom:1rem; color:#1e293b;">
+                    <strong style="color:{m_color}; font-size:1.02rem;">🏛️ Municipal Action Protocol: {m_stage}</strong><br/>
+                    <span>{m_action}</span>
+                </div>
+                """, unsafe_allow_html=True)
                         if df_forecast.attrs.get("seasonal_mode"):
                             st.info("📡 **Hybrid Long-Range Mode Active:** Dates beyond 16 days use seasonal climatology & historical atmospheric baselines fed into the VayuPragya Random Forest engine.")
 
@@ -801,7 +832,7 @@ with tab_global:
                         # Detailed Color-Coded Breakdown Table
                         st.markdown("#### 📋 Detailed Atmospheric & Predicted AQI Breakdown")
                         display_cols = [
-                        "Date", "Verified_AQI", "Category", "CPCB_India_AQI", "US_EPA_AQI", "EPA_Category", "Predicted_AQI", "RF_Error", "PM2.5", "PM10",
+                        "Date", "Verified_AQI", "Category","Primary_Pollutant", "CPCB_India_AQI", "US_EPA_AQI", "EPA_Category", "Predicted_AQI", "RF_Error", "PM2.5", "PM10",
                         
                         "NO2", "SO2", "CO", "O3", "Temperature", "Humidity", "Precipitation", "Pressure"
 
@@ -898,7 +929,14 @@ with tab_excel:
                 <span>{health_msg}</span>
             </div>
             """, unsafe_allow_html=True)
-
+            peak_pollutant = df_up.loc[df_up["Verified_AQI"].idxmax(), "Primary_Pollutant"]
+            m_stage, m_color, m_bg, m_action = get_municipal_action(max_aqi, peak_pollutant)
+            st.markdown(f"""
+            <div style="background:{m_bg}; border-left:6px solid {m_color}; padding:0.9rem 1.2rem; border-radius:10px; margin-bottom:1rem; color:#1e293b;">
+                <strong style="color:{m_color}; font-size:1.02rem;">🏛️ Municipal Peak-Day Action Protocol: {m_stage}</strong><br/>
+                <span>{m_action}</span>
+            </div>
+            """, unsafe_allow_html=True)
             styled_up = df_up.style.map(style_category_cell, subset=["AQI_Category"])
             st.dataframe(styled_up, use_container_width=True)
 
