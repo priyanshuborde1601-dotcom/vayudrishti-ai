@@ -237,7 +237,7 @@ def get_epa_badge(aqi):
     if aqi <= 150: return "🟠 Sensitive Groups"
     if aqi <= 200: return "🔴 Unhealthy"
     if aqi <= 300: return "🟣 Very Unhealthy"
-        return "🟤 Hazardous"
+    return "🟤 Hazardous"
 
 def get_municipal_action(aqi, primary_pollutant="PM2.5"):
     source_hint = {
