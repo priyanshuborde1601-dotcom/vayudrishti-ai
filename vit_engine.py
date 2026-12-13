@@ -70,11 +70,11 @@ from datetime import timedelta
 
 def get_season_from_date(target_date):
     month = target_date.month
-    if month in:
+    if month in {12, 1, 2}:
         return "Winter", 1.0
-    elif month in:
+    elif month in {3, 4, 5}:
         return "Summer", 0.0
-    elif month in:
+    elif month in {6, 7, 8, 9}:
         return "Monsoon", 0.25
     else:
         return "Post-Monsoon", 0.70
