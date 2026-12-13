@@ -83,7 +83,14 @@ def predict_from_heatmaps(uploaded_files_dict, season_name, model, meta):
   x_tensor = torch.tensor(
       np.stack(channels, axis=0), dtype=torch.float32
   ).unsqueeze(0)
-  season_val = 1.0 if season_name == "Winter" else 0.0
+  season_map = {
+      "Summer": 0.0,
+      "Monsoon": 0.25,
+      "Post-Monsoon": 0.70,
+      "Winter": 1.0,
+  }
+  season_val = season_map.get(season_name, 0.5)
+
   s_tensor = torch.tensor([[season_val]], dtype=torch.float32)
 
   with torch.no_grad():
