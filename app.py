@@ -782,6 +782,7 @@ with tab_global:
                         df_forecast, fc_mae_stats = run_three_system_verification(df_forecast, ml_col="Predicted_AQI")
                         df_forecast["Category"] = df_forecast["Verified_Badge"]
                         st.session_state["rf_predicted_aqi"] = float(df_forecast["Predicted_AQI"].mean())
+                        st.session_state["rf_daily_list"] = [float(x) for x in df_forecast["Predicted_AQI"].tolist()]
 
                         location_label = ", ".join([p for p in [geo["name"], geo["admin1"], geo["country"]] if p])
                         st.success(f"📍 **Target Location:** {location_label} (Lat: `{geo['lat']:.4f}`, Lon: `{geo['lon']:.4f}`)")
@@ -1066,20 +1067,20 @@ with tab_dl:
     # Display persisted results so switching between dates doesn't clear the screen!
     if "vit_range_results" in st.session_state and st.session_state["vit_range_results"]:
         results = st.session_state["vit_range_results"]
-        rf_base = st.session_state.get("vit_rf_baseline", rf_aqi_val)
-
-        # Build Summary Table across all requested From -> To dates
+        rf_list = st.session_state.get("rf_daily_list", [])
         summary_rows = []
-        for r in results:
-            hyb = round((0.5 * rf_base) + (0.5 * r["DL_AQI"]), 1)
-            summary_rows.append({
-                "Date": r["Date_Label"],
-                "Season": r["Season"],
-                "🌲 RF (ML) AQI": round(rf_base, 1),
-                "🧠 ViT (DL) AQI": r["DL_AQI"],
-                "⚡ Hybrid Ensemble AQI": hyb,
-                "CPCB Category": r["Category"]
-            })
+        for idx, r in enumerate(results):
+         day_rf = round(rf_list[idx], 1) if idx < len(rf_list) else round(rf_base, 1)
+         hyb = round((0.5 * day_rf) + (0.5 * r["DL_AQI"]), 1)
+         summary_rows.append({
+             "Date": r["Date_Label"],
+             "Season": r["Season"],
+             "🌲 RF (ML) AQI": day_rf,
+             "🧠 ViT (DL) AQI": r["DL_AQI"],
+             "⚡ Hybrid Ensemble AQI": hyb,
+             "CPCB Category": r["Category"]
+         })
+
         df_summary = pd.DataFrame(summary_rows)
 
         st.markdown("#### 2. Multi-Date Hybrid Forecast Summary (From → To)")
