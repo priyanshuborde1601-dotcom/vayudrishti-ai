@@ -1099,7 +1099,7 @@ with tab_dl:
             value=date_options[0]
         ) if len(date_options) > 1 else date_options[0]
 
-                chosen = next(r for r in results if r["Date_Label"] == selected_date_label)
+        chosen = next(r for r in results if r["Date_Label"] == selected_date_label)
 
         st.pyplot(chosen["comp_fig"])
 
