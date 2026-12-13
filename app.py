@@ -6,7 +6,7 @@ import requests
 import random
 import base64
 from io import BytesIO
-from vit_engine import load_vit_model, predict_from_heatmaps
+from vit_engine import load_vit_model, predict_date_range_from_heatmaps
 
 # ---------------------------------------------------------
 # 1. PAGE CONFIGURATION & BRANDING (VayuPragya AI)
@@ -1002,21 +1002,38 @@ st.divider()
 st.caption("© 2026 VayuPragya AI — Department of Civil Engineering, D.Y. Patil College of Engineering, Akurdi, Pune.")
 # === TAB 3: DL HEATMAP & HYBRID FORECAST ===
 with tab_dl:
+    from datetime import date, timedelta
     st.subheader("🧠 Spatial Deep Learning (Vision Transformer) & Hybrid Engine")
-    st.caption("Powered by VayuPragya AI Spatio-Temporal Attention ViT + Random Forest Hybrid Ensemble")
+    st.caption("Upload today's 6 pollutant heatmaps to forecast numeric AQI and spatial heatmaps across any From → To date range.")
 
-    col_season, col_ml_ref = st.columns(2)
-    with col_season:
-        season_choice = st.selectbox("Select Season Context (All-Year)", ["Winter", "Summer","Monsoon", "Post-Monsoon"])
-    with col_ml_ref:
+    col_d0, col_from, col_to, col_ml = st.columns([1.1, 1.1, 1.1, 1.3])
+    with col_d0:
+        base_date = st.date_input("Today's Heatmap Date", value=date.today(), key="vit_base_date")
+    with col_from:
+        from_date = st.date_input(
+            "Forecast From Date",
+            value=base_date + timedelta(days=1),
+            min_value=base_date + timedelta(days=1),
+            max_value=base_date + timedelta(days=14),
+            key="vit_from_date",
+        )
+    with col_to:
+        to_date = st.date_input(
+            "Forecast To Date",
+            value=max(from_date, base_date + timedelta(days=3)),
+            min_value=from_date,
+            max_value=base_date + timedelta(days=15),
+            key="vit_to_date",
+        )
+    with col_ml:
         rf_aqi_val = st.number_input(
-            "Random Forest (ML) AQI Baseline for Hybrid Comparison",
+            "Random Forest (ML) AQI Baseline",
             min_value=0.0,
             max_value=700.0,
-            value=float(st.session_state.get("rf_predicted_aqi", 185.0))
+            value=float(st.session_state.get("rf_predicted_aqi", 185.0)),
         )
 
-    st.markdown("#### 1. Upload Daily Pollutant Heatmaps (PNG)")
+    st.markdown("#### 1. Upload Today's 6 Daily Pollutant Heatmaps (PNG)")
     upload_cols = st.columns(3)
     uploaded_dict = {}
     labels = {
@@ -1034,30 +1051,60 @@ with tab_dl:
             if up is not None:
                 uploaded_dict[pol] = up.read()
 
-    if st.button("🚀 Run Hybrid Vision Transformer Forecast", type="primary"):
+    if st.button("🚀 Generate From → To Hybrid Forecast & Heatmaps", type="primary"):
         if len(uploaded_dict) < len(vit_meta["pollutants"]):
             missing = [p for p in vit_meta["pollutants"] if p not in uploaded_dict]
             st.warning(f"Please upload all 6 pollutant heatmaps. Missing: {missing}")
         else:
-            with st.spinner("Running Spatio-Temporal Self-Attention & Reconstructing Future Heatmaps..."):
-                dl_aqi, indiv_figs, comp_fig = predict_from_heatmaps(
-                    uploaded_dict, season_choice, vit_model, vit_meta
+            with st.spinner(f"Forecasting daily AQI & spatial heatmaps from {from_date} to {to_date}..."):
+                results = predict_date_range_from_heatmaps(
+                    uploaded_dict, base_date, from_date, to_date, vit_model, vit_meta
                 )
+            st.session_state["vit_range_results"] = results
+            st.session_state["vit_rf_baseline"] = rf_aqi_val
 
-            st.markdown("#### 2. Hybrid ML vs. DL Forecast Comparison")
-            hybrid_aqi = round((0.5 * rf_aqi_val) + (0.5 * dl_aqi), 1)
-            delta_val = round(dl_aqi - rf_aqi_val, 1)
+    # Display persisted results so switching between dates doesn't clear the screen!
+    if "vit_range_results" in st.session_state and st.session_state["vit_range_results"]:
+        results = st.session_state["vit_range_results"]
+        rf_base = st.session_state.get("vit_rf_baseline", rf_aqi_val)
 
-            m1, m2, m3 = st.columns(3)
-            m1.metric("🌲 Random Forest (Tabular ML)", f"{rf_aqi_val:.1f} AQI")
-            m2.metric("🧠 Vision Transformer (Spatial DL)", f"{dl_aqi:.1f} AQI", delta=f"{delta_val:+.1f} vs ML")
-            m3.metric("⚡ Hybrid Ensemble AQI", f"{hybrid_aqi:.1f} AQI")
+        # Build Summary Table across all requested From -> To dates
+        summary_rows = []
+        for r in results:
+            hyb = round((0.5 * rf_base) + (0.5 * r["DL_AQI"]), 1)
+            summary_rows.append({
+                "Date": r["Date_Label"],
+                "Season": r["Season"],
+                "🌲 RF (ML) AQI": round(rf_base, 1),
+                "🧠 ViT (DL) AQI": r["DL_AQI"],
+                "⚡ Hybrid Ensemble AQI": hyb,
+                "CPCB Category": r["Category"]
+            })
+        df_summary = pd.DataFrame(summary_rows)
 
-            st.markdown("#### 3. Combined Multi-Pollutant Future AQI Heatmap")
-            st.pyplot(comp_fig)
+        st.markdown("#### 2. Multi-Date Hybrid Forecast Summary (From → To)")
+        m1, m2, m3 = st.columns(3)
+        m1.metric("🌲 Random Forest (ML) Avg", f"{df_summary['🌲 RF (ML) AQI'].mean():.1f} AQI")
+        m2.metric("🧠 Vision Transformer (DL) Avg", f"{df_summary['🧠 ViT (DL) AQI'].mean():.1f} AQI")
+        m3.metric("⚡ Hybrid Ensemble Avg", f"{df_summary['⚡ Hybrid Ensemble AQI'].mean():.1f} AQI")
 
-            st.markdown("#### 4. Individual Future Pollutant Heatmaps (with Color Index)")
-            grid_cols = st.columns(3)
-            for idx, (pol, fig) in enumerate(indiv_figs.items()):
-                with grid_cols[idx % 3]:
-                    st.pyplot(fig)
+        st.dataframe(df_summary, use_container_width=True, hide_index=True)
+
+        # Interactive Date Switcher for Every Date's Heatmaps
+        st.markdown("#### 3. Daily Spatial Heatmaps Viewer (Select Any Date in Range)")
+        date_options = [r["Date_Label"] for r in results]
+        selected_date_label = st.select_slider(
+            "Slide or select a forecast date to inspect its Combined & 6 Individual Pollutant Heatmaps:",
+            options=date_options,
+            value=date_options[0]
+        ) if len(date_options) > 1 else date_options[0]
+
+        chosen = next(r for r in results if r["Date_Label"] == selected_date_label)
+
+        st.pyplot(chosen["comp_fig"])
+
+        st.markdown(f"##### Individual Pollutant Heatmaps for {chosen['Date_Label']} (with Color Index)")
+        grid_cols = st.columns(3)
+        for idx, (pol, fig) in enumerate(chosen["indiv_figs"].items()):
+            with grid_cols[idx % 3]:
+                st.pyplot(fig)
