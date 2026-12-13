@@ -1014,7 +1014,7 @@ with tab_dl:
             "Forecast From Date",
             value=base_date + timedelta(days=1),
             min_value=base_date + timedelta(days=1),
-            max_value=base_date + timedelta(days=14),
+            max_value=base_date + timedelta(days=30),
             key="vit_from_date",
         )
     with col_to:
@@ -1022,7 +1022,7 @@ with tab_dl:
             "Forecast To Date",
             value=max(from_date, base_date + timedelta(days=3)),
             min_value=from_date,
-            max_value=base_date + timedelta(days=15),
+            max_value=base_date + timedelta(days=31),
             key="vit_to_date",
         )
     with col_ml:
@@ -1099,12 +1099,33 @@ with tab_dl:
             value=date_options[0]
         ) if len(date_options) > 1 else date_options[0]
 
-        chosen = next(r for r in results if r["Date_Label"] == selected_date_label)
+                chosen = next(r for r in results if r["Date_Label"] == selected_date_label)
 
         st.pyplot(chosen["comp_fig"])
+
+        # Download button for Combined Composite Heatmap
+        comp_buf = BytesIO()
+        chosen["comp_fig"].savefig(comp_buf, format="png", dpi=200, bbox_inches="tight")
+        st.download_button(
+            label=f"📥 Download Combined AQI Heatmap ({chosen['Date_Label']})",
+            data=comp_buf.getvalue(),
+            file_name=f"VayuPragya_Combined_AQI_{chosen['Date']}.png",
+            mime="image/png",
+            key=f"dl_comp_{chosen['Date']}"
+        )
 
         st.markdown(f"##### Individual Pollutant Heatmaps for {chosen['Date_Label']} (with Color Index)")
         grid_cols = st.columns(3)
         for idx, (pol, fig) in enumerate(chosen["indiv_figs"].items()):
             with grid_cols[idx % 3]:
                 st.pyplot(fig)
+                pol_buf = BytesIO()
+                fig.savefig(pol_buf, format="png", dpi=200, bbox_inches="tight")
+                st.download_button(
+                    label=f"📥 Download {pol} ({chosen['Date_Label']})",
+                    data=pol_buf.getvalue(),
+                    file_name=f"VayuPragya_{pol}_{chosen['Date']}.png",
+                    mime="image/png",
+                    key=f"dl_{pol}_{chosen['Date']}"
+                )
+
