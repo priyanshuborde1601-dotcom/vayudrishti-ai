@@ -1007,7 +1007,7 @@ with tab_dl:
 
     col_season, col_ml_ref = st.columns(2)
     with col_season:
-        season_choice = st.selectbox("Select Season Context", ["Winter", "Summer"])
+        season_choice = st.selectbox("Select Season Context (All-Year)", ["Winter", "Summer","Monsoon", "Post-Monsoon"])
     with col_ml_ref:
         rf_aqi_val = st.number_input(
             "Random Forest (ML) AQI Baseline for Hybrid Comparison",
