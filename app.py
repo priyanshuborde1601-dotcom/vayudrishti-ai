@@ -6,6 +6,7 @@ import requests
 import random
 import base64
 from io import BytesIO
+from vit_engine import load_vit_model, predict_from_heatmaps
 
 # ---------------------------------------------------------
 # 1. PAGE CONFIGURATION & BRANDING (VayuPragya AI)
@@ -16,6 +17,12 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
+@st.cache_resource
+def get_dl_engine():
+    return load_vit_model("vayupragya_vit_model.pth", "vit_metadata.json")
+
+vit_model, vit_meta = get_dl_engine()
+
 
 # ---------------------------------------------------------
 # 2. CUSTOM CSS STYLING (Eco-Glassmorphism & Mobile Friendly)
@@ -697,9 +704,10 @@ st.markdown(
 # ---------------------------------------------------------
 # 7. MAIN WORKSPACE TABS
 # ---------------------------------------------------------
-tab_global, tab_excel, tab_team = st.tabs([
+tab_global, tab_excel,tab_dl, tab_team = st.tabs([
     "🌍 Live Global City Forecast (Auto-Fetch)",
     "📂 Upload Station Excel (.xlsx)",
+    "🧠 DL Heatmap & Hybrid Forecast",
     "🏆 Inventors & Research Team"
 ])
 
@@ -773,6 +781,7 @@ with tab_global:
                         df_forecast["Category"] = df_forecast["Predicted_AQI"].apply(lambda v: get_aqi_category(v)[1])
                         df_forecast, fc_mae_stats = run_three_system_verification(df_forecast, ml_col="Predicted_AQI")
                         df_forecast["Category"] = df_forecast["Verified_Badge"]
+                        st.session_state["rf_predicted_aqi"] = float(df_forecast["Predicted_AQI"].mean())
 
                         location_label = ", ".join([p for p in [geo["name"], geo["admin1"], geo["country"]] if p])
                         st.success(f"📍 **Target Location:** {location_label} (Lat: `{geo['lat']:.4f}`, Lon: `{geo['lon']:.4f}`)")
@@ -899,7 +908,7 @@ with tab_excel:
             df_up, up_mae_stats = run_three_system_verification(df_up, ml_col="Predicted_AQI")
             df_up, up_mae_stats = run_three_system_verification(df_up, ml_col="Predicted_AQI")
             df_up["AQI_Category"] = df_up["Verified_Badge"]
-
+            st.session_state["rf_predicted_aqi"] = float(df_up["Predicted_AQI"].mean())
 
             st.markdown("#### 🔍 3-System AQI Verification & Accuracy (MAE)")
             v1, v2, v3, v4 = st.columns(4)
@@ -991,3 +1000,64 @@ with tab_team:
 
 st.divider()
 st.caption("© 2026 VayuPragya AI — Department of Civil Engineering, D.Y. Patil College of Engineering, Akurdi, Pune.")
+# === TAB 3: DL HEATMAP & HYBRID FORECAST ===
+with tab_dl:
+    st.subheader("🧠 Spatial Deep Learning (Vision Transformer) & Hybrid Engine")
+    st.caption("Powered by VayuPragya AI Spatio-Temporal Attention ViT + Random Forest Hybrid Ensemble")
+
+    col_season, col_ml_ref = st.columns(2)
+    with col_season:
+        season_choice = st.selectbox("Select Season Context", ["Winter", "Summer"])
+    with col_ml_ref:
+        rf_aqi_val = st.number_input(
+            "Random Forest (ML) AQI Baseline for Hybrid Comparison",
+            min_value=0.0,
+            max_value=700.0,
+            value=float(st.session_state.get("rf_predicted_aqi", 185.0))
+        )
+
+    st.markdown("#### 1. Upload Daily Pollutant Heatmaps (PNG)")
+    upload_cols = st.columns(3)
+    uploaded_dict = {}
+    labels = {
+        "CO": "CO (Carbon Monoxide)",
+        "NO2": "NO2 (Nitrogen Dioxide)",
+        "O3": "O3 (Ozone)",
+        "PM10": "PM10",
+        "PM25": "PM2.5",
+        "SO2": "SO2 (Sulfur Dioxide)"
+    }
+
+    for i, pol in enumerate(vit_meta["pollutants"]):
+        with upload_cols[i % 3]:
+            up = st.file_uploader(f"Upload {labels.get(pol, pol)}", type=["png"], key=f"vit_{pol}")
+            if up is not None:
+                uploaded_dict[pol] = up.read()
+
+    if st.button("🚀 Run Hybrid Vision Transformer Forecast", type="primary"):
+        if len(uploaded_dict) < len(vit_meta["pollutants"]):
+            missing = [p for p in vit_meta["pollutants"] if p not in uploaded_dict]
+            st.warning(f"Please upload all 6 pollutant heatmaps. Missing: {missing}")
+        else:
+            with st.spinner("Running Spatio-Temporal Self-Attention & Reconstructing Future Heatmaps..."):
+                dl_aqi, indiv_figs, comp_fig = predict_from_heatmaps(
+                    uploaded_dict, season_choice, vit_model, vit_meta
+                )
+
+            st.markdown("#### 2. Hybrid ML vs. DL Forecast Comparison")
+            hybrid_aqi = round((0.5 * rf_aqi_val) + (0.5 * dl_aqi), 1)
+            delta_val = round(dl_aqi - rf_aqi_val, 1)
+
+            m1, m2, m3 = st.columns(3)
+            m1.metric("🌲 Random Forest (Tabular ML)", f"{rf_aqi_val:.1f} AQI")
+            m2.metric("🧠 Vision Transformer (Spatial DL)", f"{dl_aqi:.1f} AQI", delta=f"{delta_val:+.1f} vs ML")
+            m3.metric("⚡ Hybrid Ensemble AQI", f"{hybrid_aqi:.1f} AQI")
+
+            st.markdown("#### 3. Combined Multi-Pollutant Future AQI Heatmap")
+            st.pyplot(comp_fig)
+
+            st.markdown("#### 4. Individual Future Pollutant Heatmaps (with Color Index)")
+            grid_cols = st.columns(3)
+            for idx, (pol, fig) in enumerate(indiv_figs.items()):
+                with grid_cols[idx % 3]:
+                    st.pyplot(fig)
