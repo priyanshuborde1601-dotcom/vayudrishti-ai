@@ -5,3 +5,7 @@ scikit-learn==1.6.1
 joblib
 requests
 openpyxl
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+opencv-python-headless
+matplotlib
