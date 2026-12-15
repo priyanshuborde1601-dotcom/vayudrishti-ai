@@ -160,12 +160,34 @@ TEAM_IMAGES = {
 @st.cache_resource
 def load_rf_model():
     try:
-        return joblib.load("CPCB_Pune_RF_AQI_Model.pkl")
+        return joblib.load("CPCB_Pune_Hybrid_AQI_Model_v2.pkl")
     except Exception as e:
         st.error(f"Model Load Error: {e}")
         return None
 
 model = load_rf_model()
+
+def predict_with_hybrid_v2(df_input):
+    if model is None:
+        return None
+    
+    # Support both new v2 dictionary bundle and legacy direct estimator
+    est = model["model"] if isinstance(model, dict) else model
+    features = model["features"] if isinstance(model, dict) else None
+    
+    df = df_input.copy()
+    if features is not None:
+        base_aqi_col = "CPCB_India_AQI" if "CPCB_India_AQI" in df.columns else ("Verified_AQI" if "Verified_AQI" in df.columns else "PM2.5")
+        df["Temp_O3_Interaction"] = df["Temperature"] * df["O3"]
+        df["Humidity_PM25_Interaction"] = df["Humidity"] * df["PM2.5"]
+        
+        for col in ["CPCB_India_AQI", "PM2.5", "PM10", "O3", "NO2"]:
+            src = col if col in df.columns else base_aqi_col
+            df[f"{col}_lag1"] = df[src].shift(1).bfill()
+            df[f"{col}_diff1"] = df[src].diff(1).fillna(0)
+            
+        return np.round(est.predict(df[features]), 1)
+    return np.round(est.predict(df), 1)
 
 # ---------------------------------------------------------
 # 4. HELPER FUNCTIONS: AQI CATEGORIES, HEALTH SHIELD & APIS
@@ -763,8 +785,7 @@ with tab_global:
                         )
 
                         if model is not None:
-                            X_features = build_feature_matrix(df_forecast, model)
-                            preds = model.predict(X_features)
+                            preds = predict_with_hybrid_v2(df_forecast)
                         else:
                             preds = (
                                 df_forecast["PM2.5"] * 1.65
@@ -903,8 +924,7 @@ with tab_excel:
                 df_up["Latitude"] = override_lat
                 df_up["Longitude"] = override_lon
 
-            X_up = build_feature_matrix(df_up, model)
-            df_up["Predicted_AQI"] = np.round(model.predict(X_up), 1)
+            df_up["Predicted_AQI"] = predict_with_hybrid_v2(df_up)
             df_up["AQI_Category"] = df_up["Predicted_AQI"].apply(lambda v: get_aqi_category(v)[1])
             df_up, up_mae_stats = run_three_system_verification(df_up, ml_col="Predicted_AQI")
             df_up, up_mae_stats = run_three_system_verification(df_up, ml_col="Predicted_AQI")
