@@ -177,6 +177,8 @@ def predict_with_hybrid_v2(df_input):
     
     df = df_input.copy()
     if features is not None:
+    if "Pressure" in df.columns:
+        df["Pressure"] = np.where(df["Pressure"] < 850, df["Pressure"] * 1.33322, df["Pressure"])
         base_aqi_col = "CPCB_India_AQI" if "CPCB_India_AQI" in df.columns else ("Verified_AQI" if "Verified_AQI" in df.columns else "PM2.5")
         df["Temp_O3_Interaction"] = df["Temperature"] * df["O3"]
         df["Humidity_PM25_Interaction"] = df["Humidity"] * df["PM2.5"]
