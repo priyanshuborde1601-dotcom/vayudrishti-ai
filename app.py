@@ -175,22 +175,29 @@ def predict_with_hybrid_v2(df_input):
     est = model["model"] if isinstance(model, dict) else model
     features = model["features"] if isinstance(model, dict) else None
     
-    df = df_input.copy()
+        df = df_input.copy()
     if features is not None:
-    if "Pressure" in df.columns:
-        df["Pressure"] = np.where(df["Pressure"] < 850, df["Pressure"] * 1.33322, df["Pressure"])
-        base_aqi_col = "CPCB_India_AQI" if "CPCB_India_AQI" in df.columns else ("Verified_AQI" if "Verified_AQI" in df.columns else "PM2.5")
+        if "Pressure" in df.columns:
+            df["Pressure"] = np.where(df["Pressure"] < 850, df["Pressure"] * 1.33322, df["Pressure"])
+
+        if "CPCB_India_AQI" not in df.columns:
+            if "Verified_AQI" in df.columns:
+                df["CPCB_India_AQI"] = df["Verified_AQI"]
+            else:
+                df["CPCB_India_AQI"] = df.apply(
+                    lambda r: calc_pan_india_cpcb(r["PM2.5"], r["PM10"], r["NO2"], r["SO2"], r["CO"], r["O3"])[0],
+                    axis=1
+                )
+
         df["Temp_O3_Interaction"] = df["Temperature"] * df["O3"]
         df["Humidity_PM25_Interaction"] = df["Humidity"] * df["PM2.5"]
-        
+
         for col in ["CPCB_India_AQI", "PM2.5", "PM10", "O3", "NO2"]:
-            src = col if col in df.columns else base_aqi_col
-            df[f"{col}_lag1"] = df[src].shift(1).bfill()
-            df[f"{col}_diff1"] = df[src].diff(1).fillna(0)
-            
+            df[f"{col}_lag1"] = df[col].shift(1).bfill()
+            df[f"{col}_diff1"] = df[col].diff(1).fillna(0)
+
         return np.round(est.predict(df[features]), 1)
     return np.round(est.predict(df), 1)
-
 # ---------------------------------------------------------
 # 4. HELPER FUNCTIONS: AQI CATEGORIES, HEALTH SHIELD & APIS
 # ---------------------------------------------------------
