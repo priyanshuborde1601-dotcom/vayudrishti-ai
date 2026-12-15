@@ -184,10 +184,7 @@ def predict_with_hybrid_v2(df_input):
             if "Verified_AQI" in df.columns:
                 df["CPCB_India_AQI"] = df["Verified_AQI"]
             else:
-                df["CPCB_India_AQI"] = df.apply(
-                    lambda r: calc_pan_india_cpcb(r["PM2.5"], r["PM10"], r["NO2"], r["SO2"], r["CO"], r["O3"])[0],
-                    axis=1
-                )
+                             df["CPCB_India_AQI"] = df.apply(lambda r: calc_pan_india_cpcb(r)[0], axis=1)
 
         df["Temp_O3_Interaction"] = df["Temperature"] * df["O3"]
         df["Humidity_PM25_Interaction"] = df["Humidity"] * df["PM2.5"]
