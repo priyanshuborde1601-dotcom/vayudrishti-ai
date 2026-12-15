@@ -175,7 +175,7 @@ def predict_with_hybrid_v2(df_input):
     est = model["model"] if isinstance(model, dict) else model
     features = model["features"] if isinstance(model, dict) else None
     
-        df = df_input.copy()
+    df = df_input.copy()
     if features is not None:
         if "Pressure" in df.columns:
             df["Pressure"] = np.where(df["Pressure"] < 850, df["Pressure"] * 1.33322, df["Pressure"])
