@@ -835,29 +835,28 @@ with tab_global:
                                 + df_forecast["CO"] * 12.0
                             ).clip(15, 500)
 
-                        df_forecast["Predicted_AQI"] = np.round(preds, 1)
-                        df_forecast["Category"] = df_forecast["Predicted_AQI"].apply(lambda v: get_aqi_category(v)[1])
-                        df_forecast, fc_mae_stats = run_three_system_verification(df_forecast, ml_col="Predicted_AQI")
-                        df_forecast["Predicted_AQI"] = np.round(preds, 1)
-                        df_forecast["Category"] = df_forecast["Predicted_AQI"].apply(lambda v: get_aqi_category(v)[1])
-                        df_forecast, fc_mae_stats = run_three_system_verification(df_forecast, ml_col="Predicted_AQI")
-                        df_forecast["Category"] = df_forecast["Verified_Badge"]
-                        st.session_state["rf_predicted_aqi"] = float(df_forecast["Predicted_AQI"].mean())
-                        st.session_state["rf_daily_list"] = [float(x) for x in df_forecast["Predicted_AQI"].tolist()]
+                                df_forecast["Next_Day_AQI_t1"] = np.round(preds, 1)
+                                # Shift by 1 row so yesterday's t+1 forecast aligns with today's actual reading
+                                df_forecast["Predicted_AQI"] = df_forecast["Next_Day_AQI_t1"].shift(1).bfill()
+                                df_forecast["Category"] = df_forecast["Next_Day_AQI_t1"].apply(lambda v: get_aqi_category(v)[1])
+                                df_forecast, fc_mae_stats = run_three_system_verification(df_forecast, ml_col="Predicted_AQI")
+                                df_forecast["Category"] = df_forecast["Verified_Badge"]
+                                st.session_state["rf_predicted_aqi"] = float(df_forecast["Next_Day_AQI_t1"].mean())
+                                st.session_state["rf_daily_list"] = [float(x) for x in df_forecast["Next_Day_AQI_t1"].tolist()]
+                                location_label = ", ".join([p for p in [geo["name"], geo["admin1"], geo["country"]] if p])
+                                st.success(f"📍 **Target Location:** {location_label} (Lat: `{geo['lat']:.4f}`, Lon: `{geo['lon']:.4f}`)")
 
-                        location_label = ", ".join([p for p in [geo["name"], geo["admin1"], geo["country"]] if p])
-                        st.success(f"📍 **Target Location:** {location_label} (Lat: `{geo['lat']:.4f}`, Lon: `{geo['lon']:.4f}`)")
+                                today_row = df_forecast.iloc[0]
+                                today_aqi = today_row["Verified_AQI"]
+                                tomorrow_aqi = today_row["Next_Day_AQI_t1"]
+                                cat_name, cat_badge, cat_color, cat_bg, health_msg = get_aqi_category(today_aqi)
 
-                        today_row = df_forecast.iloc[0]
-                        today_aqi = today_row["Verified_AQI"]
-                        cat_name, cat_badge, cat_color, cat_bg, health_msg = get_aqi_category(today_aqi)
-
-                        m1, m2, m3, m4 = st.columns(4)
-                        m1.metric("Today's Predicted AQI", f"{today_aqi:.1f}", cat_badge)
-                        m2.metric("PM2.5 (µg/m³)", f"{today_row['PM2.5']:.1f}")
-                        m3.metric("PM10 (µg/m³)", f"{today_row['PM10']:.1f}")
-                        m4.metric("Temp / Humidity", f"{today_row['Temperature']:.1f}°C / {today_row['Humidity']:.0f}%")
-
+                                m1, m2, m3, m4 = st.columns(4)
+                                m1.metric("Today's Verified AQI", f"{today_aqi:.1f}", cat_badge)
+                                m2.metric("Tomorrow's Forecast (t+1)", f"{tomorrow_aqi:.1f}", get_aqi_category(tomorrow_aqi)[1])
+                                m3.metric("PM2.5 (µg/m³)", f"{today_row['PM2.5']:.1f}")
+                                m4.metric("PM10 (µg/m³)", f"{today_row['PM10']:.1f}")
+                                
                         st.markdown(f"""
                         <div style="background:{cat_bg}; border-left:6px solid {cat_color}; padding:1rem 1.2rem; border-radius:10px; margin:1rem 0; color:#1e293b;">
                             <strong style="color:{cat_color}; font-size:1.08rem;">🛡️ VayuPragya Health Shield ({cat_badge} — AQI {today_aqi:.1f}):</strong><br/>
@@ -964,19 +963,18 @@ with tab_excel:
                 df_up["Latitude"] = override_lat
                 df_up["Longitude"] = override_lon
 
-            df_up["Predicted_AQI"] = predict_with_hybrid_v2(df_up)
-            df_up["AQI_Category"] = df_up["Predicted_AQI"].apply(lambda v: get_aqi_category(v)[1])
-            df_up, up_mae_stats = run_three_system_verification(df_up, ml_col="Predicted_AQI")
+            df_up["Next_Day_AQI_t1"] = predict_with_hybrid_v2(df_up)
+            df_up["Predicted_AQI"] = df_up["Next_Day_AQI_t1"].shift(1).bfill()
             df_up, up_mae_stats = run_three_system_verification(df_up, ml_col="Predicted_AQI")
             df_up["AQI_Category"] = df_up["Verified_Badge"]
-            st.session_state["rf_predicted_aqi"] = float(df_up["Predicted_AQI"].mean())
+            st.session_state["rf_predicted_aqi"] = float(df_up["Next_Day_AQI_t1"].mean())
 
-            st.markdown("#### 🔍 3-System AQI Verification & Accuracy (MAE)")
+            st.markdown("#### 🔍 3-System AQI Verification & Next-Day (t+1) Forecast")
             v1, v2, v3, v4 = st.columns(4)
-            v1.metric("Verified Hybrid AQI", f"{df_up['Verified_AQI'].mean():.1f}", "0.0 Formula Error")
-            v2.metric("Pan-India CPCB Mean", f"{df_up['CPCB_India_AQI'].mean():.1f}", f"RF MAE: {up_mae_stats['mae_ml_cpcb']}")
-            v3.metric("Intl US EPA Mean", f"{df_up['US_EPA_AQI'].mean():.1f}", f"RF MAE: {up_mae_stats['mae_ml_epa']}")
-            v4.metric("Raw RF Model Mean", f"{df_up['Predicted_AQI'].mean():.1f}", "ML Estimate")
+            v1.metric("Verified Hybrid AQI (Today)", f"{df_up['Verified_AQI'].mean():.1f}", "0.0 Formula Error")
+            v2.metric("Pan-India CPCB Mean", f"{df_up['CPCB_India_AQI'].mean():.1f}", f"t+1 MAE: {up_mae_stats['mae_ml_cpcb']}")
+            v3.metric("Intl US EPA Mean", f"{df_up['US_EPA_AQI'].mean():.1f}", f"t+1 MAE: {up_mae_stats['mae_ml_epa']}")
+            v4.metric("Hybrid ML Forecast (t+1)", f"{df_up['Next_Day_AQI_t1'].mean():.1f}", "Next-Day Estimate")
 
             if "Date" in df_up.columns:
                 st.line_chart(df_up.set_index("Date")[["Verified_AQI", "CPCB_India_AQI", "US_EPA_AQI", "Predicted_AQI"]])
