@@ -160,7 +160,7 @@ TEAM_IMAGES = {
 @st.cache_resource
 def load_rf_model():
     try:
-        return joblib.load("CPCB_Pune_Hybrid_AQI_Model_v2.pkl")
+        return joblib.load("hybrid_aqi_t1.pkl")
     except Exception as e:
         st.error(f"Model Load Error: {e}")
         return None
@@ -170,29 +170,63 @@ model = load_rf_model()
 def predict_with_hybrid_v2(df_input):
     if model is None:
         return None
-    
-    # Support both new v2 dictionary bundle and legacy direct estimator
+
+    df = df_input.copy()
+
+    # Map app.py column names to hybrid_aqi_t1.pkl feature names
+    if "Temp" not in df.columns and "Temperature" in df.columns:
+        df["Temp"] = df["Temperature"]
+    if "RH" not in df.columns and "Humidity" in df.columns:
+        df["RH"] = df["Humidity"]
+    if "Precip" not in df.columns:
+        df["Precip"] = df["Precipitation"] if "Precipitation" in df.columns else 0.0
+
+    if "Pressure" in df.columns:
+        df["Pressure"] = np.where(df["Pressure"] < 850, df["Pressure"] * 1.33322, df["Pressure"])
+    else:
+        df["Pressure"] = 950.0
+
+    if "AQI" not in df.columns:
+        if "CPCB_India_AQI" in df.columns:
+            df["AQI"] = df["CPCB_India_AQI"]
+        elif "Verified_AQI" in df.columns:
+            df["AQI"] = df["Verified_AQI"]
+        else:
+            df["AQI"] = df.apply(lambda r: calc_pan_india_cpcb(r)[0], axis=1)
+
+    # Sort chronologically if Date exists so lags/diffs are accurate
+    if "Date" in df.columns:
+        df["Date"] = pd.to_datetime(df["Date"])
+        df = df.sort_values("Date").reset_index(drop=True)
+        doy = df["Date"].dt.dayofyear
+    else:
+        doy = pd.Series(pd.Timestamp.now().dayofyear, index=df.index)
+
+    # Domain-engineered interaction features (Day t)
+    df["T_x_O3"] = df["Temp"] * df["O3"]
+    df["RH_x_PM25"] = df["RH"] * df["PM2.5"]
+
+    # 1-day lags and gradients
+    for col in ["AQI", "PM2.5", "PM10", "O3", "NO2"]:
+        df[f"{col}_lag1"] = df[col].shift(1).bfill()
+        df[f"{col}_diff1"] = df[col].diff(1).fillna(0)
+
+    # Cyclical day-of-year seasonal encoding
+    df["sin_doy"] = np.sin(2 * np.pi * doy / 365.25)
+    df["cos_doy"] = np.cos(2 * np.pi * doy / 365.25)
+
+    # Predict next-day AQI (t+1) using the stacked bundle
+    if isinstance(model, dict) and "rf" in model:
+        features = model["features"]
+        X_in = df[features].ffill().bfill().fillna(0.0)
+        rf_pred = model["rf"].predict(X_in)
+        hgb_pred = model["hgb"].predict(X_in)
+        preds = model["meta"].predict(np.column_stack([rf_pred, hgb_pred]))
+        return np.round(preds, 1)
+
     est = model["model"] if isinstance(model, dict) else model
     features = model["features"] if isinstance(model, dict) else None
-    
-    df = df_input.copy()
     if features is not None:
-        if "Pressure" in df.columns:
-            df["Pressure"] = np.where(df["Pressure"] < 850, df["Pressure"] * 1.33322, df["Pressure"])
-
-        if "CPCB_India_AQI" not in df.columns:
-            if "Verified_AQI" in df.columns:
-                df["CPCB_India_AQI"] = df["Verified_AQI"]
-            else:
-                             df["CPCB_India_AQI"] = df.apply(lambda r: calc_pan_india_cpcb(r)[0], axis=1)
-
-        df["Temp_O3_Interaction"] = df["Temperature"] * df["O3"]
-        df["Humidity_PM25_Interaction"] = df["Humidity"] * df["PM2.5"]
-
-        for col in ["CPCB_India_AQI", "PM2.5", "PM10", "O3", "NO2"]:
-            df[f"{col}_lag1"] = df[col].shift(1).bfill()
-            df[f"{col}_diff1"] = df[col].diff(1).fillna(0)
-
         return np.round(est.predict(df[features]), 1)
     return np.round(est.predict(df), 1)
 # ---------------------------------------------------------
