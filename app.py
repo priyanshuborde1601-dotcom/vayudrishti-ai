@@ -1006,7 +1006,7 @@ with tab_excel:
             """, unsafe_allow_html=True)
             styled_up = df_up.style.map(style_category_cell, subset=["AQI_Category"])
             st.dataframe(styled_up, use_container_width=True)
-
+            rf_base = st.session_state.get("vit_rf_baseline", rf_aqi_val)
             render_aqi_legend_banner()
 
             out_bytes = to_excel_bytes(df_up)
