@@ -1006,7 +1006,7 @@ with tab_excel:
             """, unsafe_allow_html=True)
             styled_up = df_up.style.map(style_category_cell, subset=["AQI_Category"])
             st.dataframe(styled_up, use_container_width=True)
-            rf_base = st.session_state.get("vit_rf_baseline", rf_aqi_val)
+            
             render_aqi_legend_banner()
 
             out_bytes = to_excel_bytes(df_up)
@@ -1126,6 +1126,7 @@ with tab_dl:
     if "vit_range_results" in st.session_state and st.session_state["vit_range_results"]:
         results = st.session_state["vit_range_results"]
         rf_list = st.session_state.get("rf_daily_list", [])
+        rf_base = st.session_state.get("vit_rf_baseline", rf_aqi_val)
         summary_rows = []
         for idx, r in enumerate(results):
          day_rf = round(rf_list[idx], 1) if idx < len(rf_list) else round(rf_base, 1)
