@@ -875,7 +875,7 @@ with tab_global:
                             start_date_str=from_date.strftime("%Y-%m-%d"),
                             end_date_str=to_date.strftime("%Y-%m-%d")
                         )
-df_forecast = sanitize_forecast_dataframe(df_forecast)
+                        df_forecast = sanitize_forecast_dataframe(df_forecast)
                         if model is not None:
                             preds = predict_with_hybrid_v2(df_forecast)
                         else:
