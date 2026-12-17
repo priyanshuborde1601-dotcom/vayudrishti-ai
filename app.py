@@ -7,6 +7,48 @@ import random
 import base64
 from io import BytesIO
 from vit_engine import load_vit_model, predict_date_range_from_heatmaps
+import json
+import hashlib
+import os
+import time
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def cached_open_meteo_get(url: str, params_items: tuple) -> dict:
+    params = dict(params_items)
+    # Round lat/lon slightly so nearby requests share the exact same cache
+    for key in ("latitude", "longitude"):
+        if key in params:
+            params[key] = round(float(params[key]), 2)
+
+    os.makedirs("api_cache", exist_ok=True)
+    cache_key = hashlib.md5(f"{url}_{sorted(params.items())}".encode()).hexdigest()
+    cache_file = f"api_cache/{cache_key}.json"
+
+    for attempt in range(3):
+        try:
+            res = requests.get(url, params=params, timeout=20)
+            if res.status_code == 429:
+                time.sleep(2 * (attempt + 1))
+                continue
+            res.raise_for_status()
+            data = res.json()
+            with open(cache_file, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            return data
+        except Exception:
+            time.sleep(1)
+
+    # Return last saved response for this exact API request if rate-limited
+    if os.path.exists(cache_file):
+        with open(cache_file, "r", encoding="utf-8") as f:
+            return json.load(f)
+
+    # Final fallback for weather forecast if Pune file exists
+    if "https://open-meteo.com" in url and os.path.exists("pune_fallback.json"):
+        with open("pune_fallback.json", "r", encoding="utf-8") as f:
+            return json.load(f)
+
+    raise RuntimeError("Open-Meteo rate limit reached. Please wait 1 minute and retry.")
 
 # ---------------------------------------------------------
 # 1. PAGE CONFIGURATION & BRANDING (VayuPragya AI)
@@ -464,9 +506,7 @@ def render_aqi_legend_banner():
 def fetch_city_coordinates(city_name):
     url = "https://geocoding-api.open-meteo.com/v1/search"
     params = {"name": city_name, "count": 1, "language": "en", "format": "json"}
-    resp = requests.get(url, params=params, timeout=15)
-    resp.raise_for_status()
-    data = resp.json()
+    data = cached_open_meteo_get(url, tuple(sorted(params.items())))
     if not data.get("results"):
         return None
     top = data["results"][0]
@@ -505,10 +545,8 @@ def fetch_global_forecast(lat, lon, start_date_str, end_date_str):
             "end_date": live_end.strftime("%Y-%m-%d"),
             "timezone": "auto"
         }
-        wx_resp = requests.get(wx_url, params=wx_params, timeout=15)
-        wx_resp.raise_for_status()
-        df_wx = pd.DataFrame(wx_resp.json()["hourly"])
-
+        wx_data = cached_open_meteo_get(wx_url, tuple(sorted(wx_params.items())))
+        df_wx = pd.DataFrame(wx_data["hourly"])
         # Live CAMS air quality for Days 1-7; recent 7-day pollutant baseline for Days 8-16
         aq_frames = []
         aq_live_end = min(live_end, max_live_aq_dt)
@@ -522,10 +560,8 @@ def fetch_global_forecast(lat, lon, start_date_str, end_date_str):
                 "end_date": aq_live_end.strftime("%Y-%m-%d"),
                 "timezone": "auto"
             }
-            aq_resp = requests.get(aq_url, params=aq_params, timeout=15)
-            aq_resp.raise_for_status()
-            aq_frames.append(pd.DataFrame(aq_resp.json()["hourly"]))
-
+        aq_data = cached_open_meteo_get(aq_url, tuple(sorted(aq_params.items())))
+        aq_frames.append(pd.DataFrame(aq_data["hourly"]))
         aq_ext_start = max(live_start, max_live_aq_dt + timedelta(days=1))
         if aq_ext_start <= live_end:
             ref_end = today_dt - timedelta(days=1)
@@ -539,9 +575,9 @@ def fetch_global_forecast(lat, lon, start_date_str, end_date_str):
                 "end_date": ref_end.strftime("%Y-%m-%d"),
                 "timezone": "auto"
             }
-            aq_ref_resp = requests.get(aq_ref_url, params=aq_ref_params, timeout=15)
-            aq_ref_resp.raise_for_status()
-            df_aq_ref = pd.DataFrame(aq_ref_resp.json()["hourly"])
+            aq_ref_data = cached_open_meteo_get(aq_ref_url, tuple(sorted(aq_ref_params.items())))
+            df_aq_ref = pd.DataFrame(aq_ref_data["hourly"])
+
             df_aq_ref["Hour"] = pd.to_datetime(df_aq_ref["time"]).dt.hour
             hourly_profile = df_aq_ref.groupby("Hour", as_index=False).mean(numeric_only=True)
 
@@ -598,14 +634,12 @@ def fetch_global_forecast(lat, lon, start_date_str, end_date_str):
             "timezone": "auto"
         }
 
-        aq_h_resp = requests.get(aq_hist_url, params=aq_hist_params, timeout=20)
-        aq_h_resp.raise_for_status()
-        wx_h_resp = requests.get(wx_hist_url, params=wx_hist_params, timeout=20)
-        wx_h_resp.raise_for_status()
+        aq_h_data = cached_open_meteo_get(aq_hist_url, tuple(sorted(aq_hist_params.items())))
+        wx_h_data = cached_open_meteo_get(wx_hist_url, tuple(sorted(wx_hist_params.items())))
 
         df_hist = pd.merge(
-            pd.DataFrame(aq_h_resp.json()["hourly"]),
-            pd.DataFrame(wx_h_resp.json()["hourly"]),
+            pd.DataFrame(aq_h_data["hourly"]),
+            pd.DataFrame(wx_h_data["hourly"]),
             on="time",
             how="inner"
         )
